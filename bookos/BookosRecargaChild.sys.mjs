@@ -1,14 +1,17 @@
-// Se puede llegar al borde en mitad del gesto y seguir tirando, como en iOS:
-// la inercia del touchpad la hace APZ sin eventos wheel, así que lo que llega
-// aquí son dedos sobre el touchpad. El umbral, con su resistencia, exige un
-// arrastre deliberado, no un toque.
-// En px de rueda ya amortiguados (ver la resistencia en #mover): hacen falta
-// ~310px de dedo. Medido en el touchpad real (traza en bookos.es): llegan
-// deltas de 1,3–4px cada 7 ms y no dependen del alto de la ventana. Con 150
-// sin resistencia se armaba al rozar; con el 40 % de la ventana (~650px)
-// no se llegaba nunca.
+// El gesto tiene que EMPEZAR arriba del todo. Antes se podía llegar al borde
+// en mitad del gesto y seguir tirando, como en iOS, pero subir para ver la
+// barra de direcciones acababa armando la recarga: ahora hay que levantar
+// los dedos al llegar y tirar otra vez. La inercia del touchpad la hace APZ
+// sin eventos wheel, así que lo que llega aquí son dedos sobre el touchpad.
+// En px de rueda ya amortiguados (ver la resistencia en #mover). Medido en el
+// touchpad real (traza en bookos.es): llegan deltas de 1,3–4px cada 7 ms y no
+// dependen del alto de la ventana. Con 150 sin resistencia se armaba al
+// rozar; con el 40 % de la ventana (~650px) no se llegaba nunca. 240 se
+// probó y con 600px de arrastre simulado solo llegaba al 87 %: el arranque
+// accidental lo quita la regla de empezar arriba, no un umbral más alto.
 const UMBRAL = 200;
 const PAUSA = 200;
+const PAUSA_PREPARADO = 450;
 
 export class BookosRecargaChild extends JSWindowActorChild {
   #estado = "reposo";
@@ -22,7 +25,6 @@ export class BookosRecargaChild extends JSWindowActorChild {
   #bloqueadoHasta = 0;
   #bajando = false;
 
-  // «borde»: todo vale salvo que aún no está arriba; se espera a llegar.
   #puedeEmpezar(ev) {
     const win = this.contentWindow;
     const doc = this.document;
@@ -35,12 +37,11 @@ export class BookosRecargaChild extends JSWindowActorChild {
       if (nodo !== doc.scrollingElement &&
           nodo.scrollHeight > nodo.clientHeight + 1 && /auto|scroll/.test(estilo.overflowY)) return false;
     }
-    return win.scrollY > 0.5 ? "borde" : true;
+    return win.scrollY <= 0.5;
   }
 
   #estadoInicial(ev) {
-    const puede = this.#puedeEmpezar(ev);
-    return puede === "borde" ? "borde" : puede ? "posible" : "descartado";
+    return this.#puedeEmpezar(ev) ? "posible" : "descartado";
   }
 
   handleEvent(ev) {
@@ -48,19 +49,25 @@ export class BookosRecargaChild extends JSWindowActorChild {
     if (ev.type === "pageshow") {
       // El grupo de sistema ve primero si la web consumió el evento, incluso
       // cuando lo hace en un listener de window registrado después del nuestro.
-      for (const tipo of ["wheel", "touchstart", "touchmove", "touchend", "touchcancel", "keydown"]) {
+      for (const tipo of ["wheel", "pointermove", "touchstart", "touchmove", "touchend", "touchcancel", "keydown"]) {
         win.addEventListener(tipo, this, { passive: !["wheel", "touchmove"].includes(tipo), mozSystemGroup: true });
       }
       return;
     }
     if (ev.type === "pagehide") {
       this.#cancelar();
-      for (const tipo of ["wheel", "touchstart", "touchmove", "touchend", "touchcancel", "keydown"]) {
+      for (const tipo of ["wheel", "pointermove", "touchstart", "touchmove", "touchend", "touchcancel", "keydown"]) {
         win.removeEventListener(tipo, this, { mozSystemGroup: true });
       }
       return;
     }
     if (!ev.isTrusted) return;
+    if (ev.type === "pointermove") {
+      if (this.#origen === "rueda" && this.#estado === "arrastrando" && ev.pointerType !== "touch") {
+        this.#soltar();
+      }
+      return;
+    }
     if (ev.type === "keydown") {
       if (ev.key === "Escape") {
         this.#cancelar();
@@ -119,22 +126,13 @@ export class BookosRecargaChild extends JSWindowActorChild {
       this.#soltar();
       return;
     }
-    this.#fin = win.setTimeout(() => this.#soltar(), PAUSA);
     this.#mover(ev.deltaX, -ev.deltaY, ev);
+    const espera = this.#estado === "arrastrando" && this.#distancia >= UMBRAL ? PAUSA_PREPARADO : PAUSA;
+    this.#fin = win.setTimeout(() => this.#soltar(), espera);
   }
 
   #mover(dx, dy, ev) {
     if (this.#estado === "descartado" || this.#estado === "reposo") return;
-    if (this.#estado === "borde") {
-      // Bajar por la página o un gesto lateral cierran la espera; el
-      // recorrido hasta el borde no cuenta para el umbral.
-      if (dy < 0 || Math.abs(dx) > Math.abs(dy) * 1.5) this.#estado = "descartado";
-      else if (this.contentWindow.scrollY <= 0.5 && !ev.defaultPrevented) {
-        this.#estado = "posible";
-        this.#x = this.#y = 0;
-      }
-      return;
-    }
     if (ev.defaultPrevented || this.contentWindow.scrollY > 0.5) {
       this.#cancelar();
       this.#estado = "descartado";

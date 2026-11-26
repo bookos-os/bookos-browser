@@ -21,17 +21,32 @@ fi
 # idéntica byte a byte al del sistema mientras la versión sea la misma, así
 # que cmp basta como comprobación (medio mega, imperceptible). Con otra
 # instancia viva no se remonta: se le cambiaría el omni.ja bajo los pies.
-if ! cmp -s /usr/lib64/firefox/firefox "$RAIZ/aether-browser" && ! pgrep -f "$RAIZ/aether-browser" >/dev/null; then
-  fuentes=$(cat "$RAIZ/origen" 2>/dev/null || true)
-  if [ -w "$RAIZ" ] && [ -x "$fuentes/construir.sh" ]; then
-    echo "Firefox se ha actualizado: remontando Aether Browser..." >&2
-    "$fuentes/construir.sh" "$RAIZ" >/dev/null
-  else
-    msg="Firefox se ha actualizado y Aether Browser no. Ejecuta instalar.sh de nuevo."
-    echo "$msg" >&2
-    notify-send "Aether Browser" "$msg" 2>/dev/null || true
-    exit 1
+#
+# Si el montaje no es nuestro (el del paquete, que rehace el trigger de dnf
+# como root) y aún no está al día, se monta uno en la caché del usuario: el
+# usuario no tiene que saber nada de scripts.
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/bookos-browser/montaje
+if ! cmp -s /usr/lib64/firefox/firefox "$RAIZ/aether-browser"; then
+  if cmp -s /usr/lib64/firefox/firefox "$cache/aether-browser"; then
+    RAIZ=$cache
+  elif ! pgrep -f "$RAIZ/aether-browser" >/dev/null; then
+    fuentes=$(cat "$RAIZ/origen" 2>/dev/null || true)
+    [ -w "$RAIZ" ] || RAIZ=$cache
+    if [ -x "$fuentes/construir.sh" ]; then
+      echo "Firefox se ha actualizado: remontando Aether Browser en $RAIZ..." >&2
+      mkdir -p "$(dirname "$RAIZ")"
+      "$fuentes/construir.sh" "$RAIZ" >/dev/null
+    else
+      msg="No se pudo preparar Aether Browser tras la actualización de Firefox."
+      echo "$msg" >&2
+      notify-send "Aether Browser" "$msg" 2>/dev/null || true
+      exit 1
+    fi
   fi
+elif [ -d "$cache" ] && ! pgrep -f "$cache/aether-browser" >/dev/null; then
+  # El montaje principal ya está al día: el de emergencia sobra (pesa lo que
+  # omni.ja, decenas de megas).
+  rm -rf "$cache"
 fi
 PERFIL=${BOOKOS_PERFIL:-${XDG_DATA_HOME:-$HOME/.local/share}/bookos-browser/perfil}
 mkdir -p "$PERFIL/extensions"

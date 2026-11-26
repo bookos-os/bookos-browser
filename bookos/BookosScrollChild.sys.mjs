@@ -1,151 +1,239 @@
 // Lado de contenido de la barra que se esconde al bajar (bookos.uc.js).
 //
 // El scroll de la página ocurre en el proceso de contenido y la interfaz no
-// lo ve, así que este actor lo observa y avisa al padre, pero solo cuando
-// cambia de estado: un mensaje por evento de scroll serían ~60 por segundo
-// cruzando procesos para nada.
+// lo ve, así que este actor sigue el desplazamiento y manda al padre un
+// progreso continuo (0 = visible, 1 = oculta) agrupado a lo sumo a uno por
+// fotograma, para que la barra se repliegue pixel a pixel como en iOS Safari.
 //
-// Dos estados:
-// - «visible»: la barra ocupa su franja y la web empieza debajo. Nunca tapa
-//   nada de la página (ni su menú de navegación).
-// - «oculta»: bajando; la web empieza justo bajo las pestañas.
-// Al subir, en cualquier punto de la página, vuelve a «visible».
+// Tres fases:
+// - «visible» (0): la barra ocupa su franja y la web empieza debajo.
+// - «moviendo» (0..1): la franja ya se cedió y la barra se desliza sobre el borde.
+// - «oculta» (1): replegada tras las pestañas.
 
-// Píxeles que hay que recorrer en un sentido antes de cambiar de estado. Sin
-// este margen, el rebote de inercia del touchpad al parar (unos pocos px
-// hacia atrás) volvía a sacar la barra. Con 24 se iba al primer roce de
-// la rueda, antes de que se viera intención de leer hacia abajo.
-const UMBRAL = 64;
+// Alto de la franja (--alto-barra en bookos.css: control de 38 + 20).
+const ALTO_BARRA = 58;
+// Píxeles de desplazamiento para completar la entrada o salida de la barra.
+// Con su propio alto (58) una sola muesca de rueda (3 líneas) la llevaba del
+// 0 al 90 % en 120 ms y parecía desaparecer de golpe; con 120 hacen falta
+// unas dos muescas o un gesto de touchpad algo más largo.
+const RECORRIDO = 120;
+// Zona muerta al empezar a subir desde oculta: absorbe el micro-rebote de
+// inercia del touchpad sin asomar la barra.
+const MUERTO_MOSTRAR = 10;
+// Pausa sin scroll tras la cual una barra a medio camino se asienta a 0 o 1.
+const PAUSA_AJUSTE = 140;
 // Arriba del todo la barra se ve siempre.
 const ARRIBA = 8;
-// No se oculta hasta haber bajado más que la franja (58px): al irse, la
-// página se compensa subiendo ese alto y no debe quedar dentro de ARRIBA.
+// No se oculta hasta haber bajado algo más que la franja: más arriba la
+// barra solo taparía la cabecera de la web.
 const MINIMO_PARA_OCULTAR = 80;
-// Alto de la franja (--alto-barra en bookos.css: control de 38 + 20). Al
-// ocultarse, la ventana crece eso y el scroll máximo baja otro tanto; si por
-// debajo queda menos, el navegador recorta la posición, el recorte se lee
-// como un scroll hacia arriba (o la compensación deja la página en ARRIBA) y
-// la barra vuelve a salir. En páginas solo un poco más altas que la ventana
-// (entre 90 y 120px más, medido) entraba y salía cada ~0,3 s al deslizar.
-const ALTO_BARRA = 58;
 
 export class BookosScrollChild extends JSWindowActorChild {
   #ultimaY = 0;
-  #acumulado = 0;
-  #estado = "visible";
-  #alto = 0;
-  // Solo se compensa el resize que provoca la propia barra al cambiar, no
-  // uno del usuario agrandando la ventana.
-  #compensar = false;
+  #progreso = 0;
+  #franja = true;
+  #fase = "visible";
+  #muertoSubida = 0;
+  #velocidad = 0;
+  #ultimoScroll = 0;
+  #timerAjuste = 0;
+  #raf = 0;
+  #pendiente = null;
+  #bloqueado = false;
+  #ultimosCambios = [];
   // Lo que se desplaza: el documento (null) o el contenedor de una web tipo
-  // aplicación. #ultimaY se mide sobre él y la compensación se le aplica a
-  // él; con win.scrollBy/scrollY a secas, en esas webs la compensación no
-  // movía nada y #ultimaY quedaba en 0, así que el siguiente scroll del
-  // contenedor parecía un salto hacia abajo y al subir la barra entraba y
-  // salía en bucle.
+  // aplicación.
   #objetivo = null;
 
   #posicion() {
+    if (this.#objetivo && !this.#objetivo.isConnected) this.#objetivo = null;
     return this.#objetivo ? this.#objetivo.scrollTop : this.contentWindow.scrollY;
   }
 
   // Lo que aún se puede bajar desde la posición actual.
   #restante() {
+    if (this.#objetivo && !this.#objetivo.isConnected) this.#objetivo = null;
     const o = this.#objetivo;
     if (o) return o.scrollHeight - o.clientHeight - o.scrollTop;
     const win = this.contentWindow;
     return win.scrollMaxY - win.scrollY;
   }
 
+  #limpiarTemporizadores() {
+    const win = this.contentWindow;
+    win.clearTimeout(this.#timerAjuste);
+    win.cancelAnimationFrame(this.#raf);
+    this.#timerAjuste = 0;
+    this.#raf = 0;
+    this.#pendiente = null;
+  }
+
   handleEvent(ev) {
     const win = this.contentWindow;
     if (ev.type === "pageshow") {
-      // Se avisa siempre: el actor es nuevo en cada página y empieza en
-      // «visible», pero el <browser> conserva el estado de la anterior. Sin
-      // esto, tras bajar en una página la siguiente se abría arriba del todo
-      // con la barra oculta.
-      this.#estado = null;
-      // En las páginas internas (Ajustes, Complementos) la barra se queda:
-      // llevan la navegación y el buscador fijos a la ventana, no dentro de lo
-      // que se desplaza, y cada vez que la franja entraba o salía saltaban
-      // 58px (visto fotograma a fotograma en Ajustes). La compensación solo
-      // mueve lo que se desplaza.
-      if (win.location.protocol === "about:") {
-        this.#avisar("visible", false);
+      this.#limpiarTemporizadores();
+      this.#fase = null;
+      this.#progreso = 0;
+      this.#franja = true;
+      this.#muertoSubida = 0;
+      this.#velocidad = 0;
+      this.#ultimoScroll = 0;
+      this.#bloqueado = false;
+      this.#ultimosCambios = [];
+      this.#objetivo = null;
+      if (win.location.protocol === "about:" || win.location.hostname === "gemini.google.com") {
+        this.#emitir("visible", 0, true);
         return;
       }
-      // En Gemini el contenido se desplaza dentro de la aplicación: cambiar
-      // la altura disponible al ocultar la barra puede realimentar su scroll.
-      if (win.location.hostname === "gemini.google.com") {
-        this.#avisar("visible", false);
-        return;
-      }
-      // En captura para ver también el scroll de contenedores, que no
-      // burbujea (ver abajo).
       win.addEventListener("scroll", this, { passive: true, capture: true });
-      win.addEventListener("resize", this);
-      this.#alto = win.innerHeight;
       this.#ultimaY = win.scrollY;
-      this.#avisar(win.scrollY <= MINIMO_PARA_OCULTAR ? "visible" : "oculta", false);
+      if (win.scrollY > MINIMO_PARA_OCULTAR) {
+        this.#progreso = 1;
+        this.#franja = false;
+        this.#emitir("oculta", 1, true);
+      } else {
+        this.#emitir("visible", 0, true);
+      }
       return;
     }
-    if (ev.type === "resize") {
-      // La franja entra o sale y el área de la web encoge o crece por arriba:
-      // todo el contenido saltaría (y lo fijo abajo, como un aviso de cookies,
-      // se recolocaría a destiempo). Se devuelve ese alto en scroll para que
-      // la página se quede donde estaba.
-      const cambio = win.innerHeight - this.#alto;
-      this.#alto = win.innerHeight;
-      // La franja se reserva 200 ms después de que la barra entre (ver
-      // bookos.css): si entretanto se ha llegado arriba, compensar bajaría la
-      // página 58px y cortaría el gesto de recargar que se está haciendo.
-      if (cambio && this.#compensar && this.#posicion() <= ARRIBA) this.#compensar = false;
-      if (cambio && this.#compensar) {
-        this.#compensar = false;
-        (this.#objetivo ?? win).scrollBy({ top: -cambio, behavior: "instant" });
-        this.#ultimaY = this.#posicion();
-        this.#acumulado = 0;
-      }
+    if (ev.type === "pagehide") {
+      this.#limpiarTemporizadores();
       return;
     }
     // El scroll del documento o el de un contenedor que ocupa casi toda la
     // ventana: las webs tipo aplicación desplazan un <main> con overflow en
-    // vez del documento. Un menú o un carrusel, más pequeños, no cuentan como
-    // «bajar por la página».
+    // vez del documento.
     const t = ev.target;
     const esDocumento = t === win.document;
     if (!esDocumento && !(t.clientHeight > win.innerHeight * 0.6)) return;
-    // Un carrusel alto que solo se desplaza en horizontal pasaba el filtro
-    // de arriba: se tomaba como lo que se desplaza, su scrollTop 0 se leía
-    // como «arriba del todo» y la barra volvía a salir.
     if (!esDocumento && t.scrollHeight <= t.clientHeight + 1) return;
     const objetivo = esDocumento ? null : t;
     if (objetivo !== this.#objetivo) {
-      // Las posiciones de dos elementos distintos no se pueden restar.
       this.#objetivo = objetivo;
       this.#ultimaY = this.#posicion();
-      this.#acumulado = 0;
     }
     const y = this.#posicion();
     const delta = y - this.#ultimaY;
     this.#ultimaY = y;
+    if (!delta) return;
+    win.clearTimeout(this.#timerAjuste);
+    this.#timerAjuste = 0;
+
     if (y <= ARRIBA) {
-      this.#acumulado = 0;
-      // Arriba del todo no hay scroll que devolver: que la franja empuje la
-      // página es justo lo que se quiere.
-      this.#avisar("visible", false);
+      this.#progreso = 0;
+      this.#muertoSubida = 0;
+      this.#velocidad = 0;
+      this.#emitir("visible", 0, false);
       return;
     }
-    // Se acumula en un sentido; un cambio de sentido empieza de cero.
-    this.#acumulado = Math.sign(delta) === Math.sign(this.#acumulado) ? this.#acumulado + delta : delta;
-    if (this.#acumulado > UMBRAL && y > MINIMO_PARA_OCULTAR && this.#restante() >= ALTO_BARRA) this.#avisar("oculta", true);
-    else if (this.#acumulado < -UMBRAL) this.#avisar("visible", true);
+    if (this.#bloqueado) return;
+
+    const ahora = win.performance.now();
+    const dt = this.#ultimoScroll ? Math.max(0.008, Math.min(0.2, (ahora - this.#ultimoScroll) / 1000)) : 0.1;
+    this.#ultimoScroll = ahora;
+
+    if (delta > 0) {
+      this.#muertoSubida = 0;
+      if (this.#franja && !(y > MINIMO_PARA_OCULTAR && this.#restante() >= ALTO_BARRA)) return;
+      const inicio = this.#progreso === 0;
+      this.#progreso = Math.min(1, this.#progreso + delta / RECORRIDO);
+      this.#velocidad = inicio ? 0 : Math.min(8, (delta / RECORRIDO) / dt);
+      if (this.#progreso >= 1) {
+        this.#progreso = 1;
+        this.#emitir("oculta", 1, false);
+      } else {
+        this.#emitir("moviendo", this.#progreso, false);
+        this.#timerAjuste = win.setTimeout(() => this.#ajustar(), PAUSA_AJUSTE);
+      }
+      return;
+    }
+
+    let paso = -delta;
+    if (this.#progreso === 1) {
+      this.#muertoSubida += -delta;
+      if (this.#muertoSubida < MUERTO_MOSTRAR) return;
+      paso = this.#muertoSubida - MUERTO_MOSTRAR;
+    }
+    this.#progreso = Math.max(0, this.#progreso - paso / RECORRIDO);
+    if (y < RECORRIDO + ARRIBA) {
+      this.#progreso = Math.min(this.#progreso, Math.max(0, (y - ARRIBA) / RECORRIDO));
+    }
+    this.#velocidad = Math.max(-8, -(paso / RECORRIDO) / dt);
+    if (this.#progreso <= 0) {
+      this.#progreso = 0;
+      this.#emitir("visible", 0, false);
+    } else {
+      this.#emitir("moviendo", this.#progreso, false);
+      this.#timerAjuste = win.setTimeout(() => this.#ajustar(), PAUSA_AJUSTE);
+    }
   }
 
-  #avisar(estado, compensar) {
-    if (estado === this.#estado) return;
-    this.#estado = estado;
-    this.#compensar = compensar;
-    this.sendAsyncMessage("estado", estado);
+  #ajustar() {
+    this.#timerAjuste = 0;
+    if (this.#progreso <= 0 || this.#progreso >= 1) return;
+    const proyeccion = this.#progreso + this.#velocidad * 0.15;
+    this.#velocidad = 0;
+    if (proyeccion >= 0.5 && this.#posicion() > MINIMO_PARA_OCULTAR && this.#restante() >= ALTO_BARRA) {
+      this.#progreso = 1;
+      this.#emitir("oculta", 1, false);
+    } else {
+      this.#progreso = 0;
+      this.#emitir("visible", 0, false);
+    }
+  }
+
+  receiveMessage({ name }) {
+    if (name !== "reiniciar") return;
+    const win = this.contentWindow;
+    this.#limpiarTemporizadores();
+    this.#objetivo = null;
+    this.#progreso = 0;
+    this.#franja = true;
+    this.#fase = "visible";
+    this.#muertoSubida = 0;
+    this.#velocidad = 0;
+    this.#ultimoScroll = 0;
+    this.#bloqueado = false;
+    this.#ultimosCambios = [];
+    this.#ultimaY = win.scrollY;
+  }
+
+  #emitir(fase, progreso, inmediato) {
+    const win = this.contentWindow;
+    const ahora = win.performance.now();
+    let nuevaFranja = fase === "visible";
+    if (nuevaFranja !== this.#franja) {
+      if (this.#fase !== null) {
+        this.#ultimosCambios.push(ahora);
+        this.#ultimosCambios = this.#ultimosCambios.filter(t => ahora - t <= 1500);
+        if (this.#ultimosCambios.length >= 4) {
+          this.#bloqueado = true;
+          fase = "visible";
+          progreso = 0;
+          nuevaFranja = true;
+          this.#progreso = 0;
+        }
+      }
+      this.#franja = nuevaFranja;
+    }
+    const cambioFase = fase !== this.#fase;
+    this.#fase = fase;
+    const mensaje = { fase, progreso, inmediato };
+    if (cambioFase || inmediato) {
+      win.cancelAnimationFrame(this.#raf);
+      this.#raf = 0;
+      this.#pendiente = null;
+      this.sendAsyncMessage("estado", mensaje);
+      return;
+    }
+    this.#pendiente = mensaje;
+    if (!this.#raf) {
+      this.#raf = win.requestAnimationFrame(() => {
+        this.#raf = 0;
+        const datos = this.#pendiente;
+        this.#pendiente = null;
+        if (datos) this.sendAsyncMessage("estado", datos);
+      });
+    }
   }
 }

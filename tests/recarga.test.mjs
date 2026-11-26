@@ -63,7 +63,19 @@ test("solo confirma al soltar después de alcanzar el umbral", () => {
   p.arrastrar();
   assert.equal(p.confirmar(), false);
   assert.equal(p.actor.mensajes.at(-1).datos.progreso, 1);
+  // A los 201 ms todavía aguanta mientras el usuario mantiene los dedos apoyados.
   p.avanzar(201);
+  assert.equal(p.confirmar(), false);
+  // Tras PAUSA_PREPARADO (450 ms) confirma la recarga.
+  p.avanzar(250);
+  assert.equal(p.confirmar(), true);
+});
+
+test("mover el puntero con un dedo tras armar la recarga confirma al instante", () => {
+  const p = preparar();
+  p.arrastrar();
+  assert.equal(p.confirmar(), false);
+  p.evento("pointermove", { pointerType: "mouse" });
   assert.equal(p.confirmar(), true);
 });
 
@@ -74,14 +86,29 @@ test("un arrastre corto vuelve sin recargar", () => {
   assert.deepEqual(p.actor.mensajes.at(-1), { nombre: "soltar", datos: false });
 });
 
-test("subir desde media página y seguir tirando en el borde recarga", () => {
+test("subir desde media página y seguir tirando en el borde no recarga", () => {
+  // Es el gesto de subir para ver la barra de direcciones.
   const p = preparar();
   p.actor.contentWindow.scrollY = 200;
   p.rueda(-60);
   p.avanzar(20);
   p.actor.contentWindow.scrollY = 0;
   p.arrastrar();
-  p.avanzar(201);
+  p.avanzar(451);
+  assert.equal(p.confirmar(), false);
+  assert.equal(p.actor.mensajes.length, 0);
+});
+
+test("al llegar arriba, levantar los dedos y volver a tirar sí recarga", () => {
+  const p = preparar();
+  p.actor.contentWindow.scrollY = 200;
+  p.rueda(-60);
+  p.avanzar(20);
+  p.actor.contentWindow.scrollY = 0;
+  p.rueda(-60);
+  p.avanzar(250); // pausa: fin del primer gesto
+  p.arrastrar();
+  p.avanzar(451);
   assert.equal(p.confirmar(), true);
 });
 
@@ -95,7 +122,7 @@ test("el recorrido hasta el borde no cuenta para el umbral", () => {
   assert.equal(p.confirmar(), false);
 });
 
-test("bajar y volver a subir sin levantar los dedos recarga en el borde", () => {
+test("bajar y volver a subir sin levantar los dedos no recarga en el borde", () => {
   const p = preparar();
   p.rueda(60);
   p.avanzar(10);
@@ -104,8 +131,8 @@ test("bajar y volver a subir sin levantar los dedos recarga en el borde", () => 
   p.avanzar(10);
   p.actor.contentWindow.scrollY = 0;
   p.arrastrar();
-  p.avanzar(201);
-  assert.equal(p.confirmar(), true);
+  p.avanzar(451);
+  assert.equal(p.confirmar(), false);
 });
 
 test("bajar por la página sin volver a subir no recarga", () => {
@@ -177,10 +204,10 @@ test("Escape cancela el gesto sin recargar", () => {
 test("ignora la cola de inercia después de completar", () => {
   const p = preparar();
   p.arrastrar();
-  p.avanzar(201);
+  p.avanzar(451);
   const cantidad = p.actor.mensajes.length;
   p.arrastrar();
-  p.avanzar(201);
+  p.avanzar(451);
   assert.equal(p.actor.mensajes.length, cantidad);
 });
 

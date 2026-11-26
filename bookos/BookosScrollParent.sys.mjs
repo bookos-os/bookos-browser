@@ -4,8 +4,16 @@ export class BookosScrollParent extends JSWindowActorParent {
   receiveMessage({ data }) {
     const browser = this.browsingContext.top.embedderElement;
     if (!browser) return;
-    browser.bookosBarra = data;
+    const estado =
+      typeof data === "string"
+        ? { fase: data, progreso: data === "oculta" ? 1 : 0, inmediato: false }
+        : data;
+    browser.bookosBarra = estado.fase;
+    browser.bookosBarraProgreso = estado.progreso;
     const win = browser.ownerDocument.defaultView;
-    if (browser === win.gBrowser?.selectedBrowser) win.bookosAplicarBarra?.();
+    if (browser === win.gBrowser?.selectedBrowser) {
+      if (win.bookosScrollBarra) win.bookosScrollBarra(estado);
+      else win.bookosAplicarBarra?.(estado.inmediato);
+    }
   }
 }

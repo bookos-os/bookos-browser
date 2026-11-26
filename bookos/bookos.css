@@ -9,7 +9,7 @@
 /* ── Tokens: fallback del HIG §2.1 ──────────────────────────────────────── */
 :root {
   --bg: #f2f2f7; --card: #ffffff; --sbg: rgba(0,0,0,.06);
-  --tx: #000000; --tx2: #8e8e93;
+  --tx: #000000; --tx2: #6c6c70;
   --div: rgba(0,0,0,.08); --brd: rgba(0,0,0,.10);
   --hov: rgba(0,0,0,.04); --act: rgba(0,0,0,.08);
   --blue: #007aff; --toff: #e0e0e0;
@@ -20,7 +20,18 @@
   --sombra-flotante: 0 4px 20px rgba(0,0,0,.15);
   /* Popovers y paneles (HIG §6, nivel 2). */
   --sombra-popover: 0 6px 22px rgba(0,0,0,.18);
-  --curva: cubic-bezier(.4,0,.2,1);
+  --curva: cubic-bezier(.4, 0, .2, 1);
+  --curva-entrada: cubic-bezier(.22, 1, .36, 1);
+  --curva-salida: cubic-bezier(.4, 0, 1, 1);
+  --curva-popover: cubic-bezier(.32, 1.3, .5, 1);
+  --curva-rebote: cubic-bezier(.34, 1.4, .64, 1);
+  --curva-apple-salida: cubic-bezier(.32, .72, 0, 1);
+  --curva-apple: linear(0, 0.0713, 0.2244, 0.3982, 0.5599, 0.6951, 0.8001, 0.8769, 0.9302, 0.9652, 0.9867, 0.9989, 1.0051, 1.0074, 1.0076, 1.0068, 1.0055, 1.0041, 1.003, 1.002, 1);
+  --curva-apple-pildora: linear(0, 0.0825, 0.258, 0.4533, 0.6294, 0.7702, 0.873, 0.942, 0.9843, 1.0073, 1.0175, 1.0199, 1.0182, 1.0146, 1.0107, 1.0073, 1.0045, 1.0025, 1.0011, 1.0003, 1);
+  --dur-micro: 120ms;
+  --dur-salida: 180ms;
+  --dur-ui: 220ms;
+  --dur-panel: 260ms;
   --alto-control: 38px;
 }
 @media (prefers-color-scheme: dark) {
@@ -72,12 +83,22 @@
   --urlbar-min-height: var(--alto-control) !important;
   --urlbar-height: var(--alto-control) !important;
   --focus-outline-color: var(--blue) !important;
+  --sidebar-background-color: var(--bg) !important;
+  --sidebar-text-color: var(--tx) !important;
+  --sidebar-border-color: var(--brd) !important;
   font: menu;
 }
 
 /* ── Fila 1: título de la pestaña activa y botones de ventana ───────────── */
+#toolbar-menubar {
+  position: relative;
+  z-index: 3;
+  background: var(--toff) !important;
+}
 #TabsToolbar {
   position: relative;
+  z-index: 2;
+  background: var(--toff) !important;
   /* HIG §5: la barra de título mide 36px. */
   padding-top: 36px !important;
   padding-bottom: 8px !important;
@@ -120,7 +141,15 @@
   -moz-context-properties: fill;
   fill: var(--tx2);
   opacity: .8;
-  transition: background-color 120ms var(--curva), opacity 120ms var(--curva);
+  transition: background-color var(--dur-micro) var(--curva), opacity var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
+}
+.titlebar-button:not([disabled]):active {
+  background: var(--act) !important;
+  transform: scale(.96);
+}
+.titlebar-close:not([disabled]):active {
+  background: color-mix(in srgb, var(--red), #000 12%) !important;
+  fill: #fff;
 }
 :root:-moz-window-inactive .titlebar-button { opacity: .5; }
 /* Firefox pinta el glifo del tema GTK como fondo del icono. */
@@ -154,9 +183,14 @@
 #TabsToolbar-customization-target > .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
   background: var(--card) !important;
   box-shadow: var(--sombra-reposo);
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 #TabsToolbar-customization-target > .toolbarbutton-1:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
   background: color-mix(in srgb, var(--card), var(--tx) 5%) !important;
+}
+#TabsToolbar-customization-target > .toolbarbutton-1:not([disabled]):active > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+  background: color-mix(in srgb, var(--card), var(--tx) 10%) !important;
+  transform: scale(.96);
 }
 #TabsToolbar-customization-target > #sidebar-button > .toolbarbutton-icon { border-radius: 12px !important; }
 #TabsToolbar-customization-target > #alltabs-button > .toolbarbutton-badge-stack,
@@ -175,11 +209,11 @@
  * de navegación si falta en todas partes; su sitio lo ocupa el menú
  * principal y la barra lateral se abre con Ctrl+B. */
 #sidebar-button { display: none !important; }
-#alltabs-button, #bookos-pestanas { list-style-image: url("iconos/square-2-stack.svg") !important; }
+#alltabs-button, #bookos-pestanas, #bookos-pestanas-vertical { list-style-image: url("iconos/square-2-stack.svg") !important; }
 #new-tab-button { list-style-image: url("iconos/plus.svg") !important; }
 /* En vertical, en cambio, es una fila de la lista y se queda. */
 @media not -moz-pref("sidebar.verticalTabs") {
-  #tabs-newtab-button { display: none !important; }
+  #tabs-newtab-button, #bookos-pestanas-vertical { display: none !important; }
 }
 
 .tabbrowser-tab {
@@ -195,7 +229,7 @@
   border-radius: 12px !important;
   background: color-mix(in srgb, var(--toff), var(--tx) 8%) !important;
   box-shadow: none !important;
-  transition: background-color 120ms var(--curva);
+  transition: background-color var(--dur-micro) var(--curva), box-shadow var(--dur-micro) var(--curva);
 }
 .tabbrowser-tab:hover > .tab-stack > .tab-background:not([selected]) {
   background: color-mix(in srgb, var(--toff), var(--tx) 13%) !important;
@@ -242,8 +276,14 @@
   filter: grayscale(1) brightness(.8) !important;
   opacity: .65 !important;
 }
-.tab-close-button { border-radius: 8px !important; }
-.tabbrowser-tab:not(:hover, :focus-within) .tab-close-button { visibility: hidden; }
+.tab-close-button {
+  border-radius: 8px !important;
+  transition: opacity var(--dur-micro) var(--curva), background-color var(--dur-micro) var(--curva);
+}
+.tabbrowser-tab:not(:hover, :focus-within) .tab-close-button {
+  opacity: 0;
+  pointer-events: none;
+}
 .private-browsing-indicator-with-label, .content-analysis-indicator { display: none !important; }
 
 /* ── Pestañas verticales ────────────────────────────────────────────────── */
@@ -258,14 +298,17 @@
     padding-block: 36px 0 !important;
   }
   #TabsToolbar-customization-target { display: none !important; }
-  /* El menú principal pasa a la fila del título, con el trato de los botones
-   * de ventana: sin la fila de pestañas debajo no tiene a qué alinearse. */
+  /* El menú principal y la vista de pestañas pasan a la fila del título, con
+   * el trato exacto de los botones de ventana y sin solapar la primera pestaña. */
   #PanelUI-button {
     position: absolute;
     top: 0;
     inset-inline-start: 6px;
     height: 36px;
+    display: flex;
+    align-items: center;
     margin: 0 !important;
+    padding: 0 !important;
   }
   #PanelUI-menu-button > .toolbarbutton-badge-stack {
     width: 28px !important;
@@ -273,13 +316,47 @@
     padding: 6px !important;
     border-radius: 6px !important;
     background: transparent !important;
-    box-shadow: none;
+    box-shadow: none !important;
+    transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
   }
   #PanelUI-menu-button { fill: var(--tx2); }
   #PanelUI-menu-button:is(:hover, [open]) > .toolbarbutton-badge-stack {
     background: var(--hov) !important;
   }
   #PanelUI-menu-button:is(:hover, [open]) { fill: var(--tx); }
+  #PanelUI-menu-button:not([disabled]):active > .toolbarbutton-badge-stack {
+    background: var(--act) !important;
+    transform: scale(.96);
+  }
+  #bookos-pestanas-vertical {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 38px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    margin: 0 !important;
+    padding: 0 !important;
+    --toolbarbutton-inner-padding: 6px;
+    fill: var(--tx2);
+  }
+  #bookos-pestanas-vertical > .toolbarbutton-icon {
+    width: 28px !important;
+    height: 28px !important;
+    padding: 6px !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
+  }
+  #bookos-pestanas-vertical:hover > .toolbarbutton-icon {
+    background: var(--hov) !important;
+    fill: var(--tx);
+  }
+  #bookos-pestanas-vertical:not([disabled]):active > .toolbarbutton-icon {
+    background: var(--act) !important;
+    transform: scale(.96);
+  }
   /* Los botones de ventana ya están en la fila del título. */
   #nav-bar > .titlebar-buttonbox-container { display: none !important; }
   #nav-bar { -moz-window-dragging: no-drag; }
@@ -287,15 +364,95 @@
   /* La barra lateral, del gris del marco como la fila del título: la página
    * queda como lo único en --bg. */
   #sidebar-main, #sidebar-container { background: var(--toff) !important; }
-  #vertical-tabs { padding-inline: 8px !important; }
+  #vertical-tabs {
+    padding-inline: 8px !important;
+    --tab-margin-inline-inner: 0px;
+  }
   /* Una lista se lee de izquierda a derecha: favicon y título alineados
-   * (centrado, con favicons sin mostrar, era una columna de textos sueltos). */
+   * sin que el margen interno recorte los iconos ni los títulos. */
   .tabbrowser-tab { padding-inline: 0 !important; }
-  .tab-background { margin-block: 2px !important; }
-  .tab-content { padding-inline: 10px !important; }
+  .tab-background {
+    margin-inline: 0 !important;
+    margin-block: 2px !important;
+    box-sizing: border-box !important;
+  }
+  .tab-background[selected] {
+    position: relative;
+    background: var(--card) !important;
+    box-shadow: var(--sombra-reposo), 0 0 0 1px var(--brd) !important;
+  }
+  #tabbrowser-tabs[orient="vertical"][expanded] .tab-background[selected]::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--blue);
+  }
+  .tabbrowser-tab[pending]:not([selected]) .tab-background {
+    border: 1px dashed color-mix(in srgb, var(--tx) 22%, transparent) !important;
+    box-sizing: border-box !important;
+  }
+  #tabbrowser-tabs[orient="vertical"][expanded] .tab-content {
+    padding-inline: 12px !important;
+    gap: 8px;
+  }
+  #tabbrowser-tabs[orient="vertical"]:not([expanded]) .tab-content {
+    padding-inline: 0 !important;
+    justify-content: center !important;
+  }
+  #tabbrowser-tabs[orient="vertical"][expanded] .tab-icon-image {
+    margin-inline-end: 0 !important;
+    flex-shrink: 0;
+  }
+  #tabbrowser-tabs[orient="vertical"][expanded] .tab-label-container {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #tabs-newtab-button, #vertical-tabs-newtab-button {
+    min-height: var(--alto-control) !important;
+    border-radius: 12px !important;
+    margin-inline: 0 !important;
+    padding-inline: 12px !important;
+    color: var(--tx2) !important;
+    background: transparent !important;
+    list-style-image: url("iconos/plus.svg") !important;
+    transition: background-color var(--dur-micro) var(--curva), color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
+  }
+  #tabs-newtab-button:hover, #vertical-tabs-newtab-button:hover {
+    background: var(--hov) !important;
+    color: var(--tx) !important;
+  }
+  #tabs-newtab-button:active, #vertical-tabs-newtab-button:active {
+    background: var(--act) !important;
+    transform: scale(.98);
+  }
+  #tabbrowser-tabs[orient="vertical"]:not([expanded]) :is(#tabs-newtab-button, #vertical-tabs-newtab-button) {
+    padding-inline: 0 !important;
+    justify-content: center !important;
+  }
   /* «Arrastre las pestañas importantes aquí», con la mascota de Firefox:
    * fijar sigue funcionando arrastrando o desde el menú de la pestaña. */
   #drag-to-pin-promo-card { display: none !important; }
+}
+
+/* Superficie de los paneles laterales (Marcadores, Historial, Contraseñas…). */
+#sidebar-box {
+  background: var(--toff) !important;
+  padding-inline-end: 6px;
+}
+#sidebar-panel-header { color: var(--tx) !important; }
+#sidebar {
+  background-color: var(--bg) !important;
+  color: var(--tx) !important;
+  border-radius: 18px !important;
+  outline: 1px solid var(--brd) !important;
+  box-shadow: none !important;
+}
+#sidebar-splitter:hover, #sidebar-launcher-splitter:hover {
+  background-color: var(--blue) !important;
 }
 
 /* Emergentes: bookos.cfg les devuelve la barra de título propia y aquí
@@ -307,7 +464,7 @@
 }
 /* El menú y las acciones los sube bookos.uc.js a esta fila; Firefox no los
  * enseña en una emergente y aquí tampoco. */
-:root[popup-window] :is(#TabsToolbar-customization-target, #PanelUI-button, #bookos-acciones) {
+:root[popup-window] :is(#TabsToolbar-customization-target, #PanelUI-button, #bookos-acciones, #bookos-pestanas-vertical) {
   display: none !important;
 }
 /* Sin las acciones, el título solo tiene que esquivar los botones de ventana
@@ -325,6 +482,7 @@
 #nav-bar {
   position: absolute !important;
   top: 100%;
+  z-index: 1;
   /* Sobre el contenido y no sobre la ventana entera: con la barra lateral
    * abierta (o las pestañas verticales) atrás/adelante caían encima de ella.
    * Las variables las mide bookos.uc.js. */
@@ -355,10 +513,15 @@
 #nav-bar .toolbarbutton-1:not(#back-button, #forward-button, [disabled]):hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
   background: color-mix(in srgb, var(--card), var(--tx) 5%) !important;
 }
+#nav-bar .toolbarbutton-1:not(#back-button, #forward-button, [disabled]):active > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+  background: color-mix(in srgb, var(--card), var(--tx) 10%) !important;
+  transform: scale(.96);
+}
 #nav-bar .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
   width: 40px !important;
   height: var(--alto-control) !important;
   padding: 11px !important;
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 
 /* Atrás y adelante: un único grupo --card con un separador corto. */
@@ -383,6 +546,10 @@
 #forward-button { list-style-image: url("iconos/chevron-right.svg") !important; }
 :is(#back-button, #forward-button):not([disabled]):hover > .toolbarbutton-icon {
   background: color-mix(in srgb, var(--card), var(--tx) 5%) !important;
+}
+:is(#back-button, #forward-button):not([disabled]):active > .toolbarbutton-icon {
+  background: color-mix(in srgb, var(--card), var(--tx) 10%) !important;
+  transform: scale(.96);
 }
 
 #bookos-compartir > .toolbarbutton-icon { margin-inline-end: 8px; }
@@ -413,6 +580,7 @@
   /* --sbg es translúcido: la tarjeta debajo evita que el color de una web
    * cambie el tono de la barra al pasar por detrás. */
   background: linear-gradient(var(--sbg), var(--sbg)), var(--card) !important;
+  transition: border-radius var(--dur-micro) var(--curva), box-shadow var(--dur-micro) var(--curva), background-color var(--dur-micro) var(--curva);
 }
 #urlbar[focused] > .urlbar-background {
   outline: 2px solid var(--blue) !important;
@@ -458,6 +626,22 @@
 #stop-reload-button { display: none !important; }
 #bookos-recargar { list-style-image: url("iconos/arrow-path.svg"); }
 #bookos-recargar[parar] { list-style-image: url("iconos/x-mark.svg"); }
+#bookos-recargar > .urlbar-icon {
+  transition: transform var(--dur-micro) var(--curva);
+}
+#bookos-recargar:active > .urlbar-icon { transform: scale(.92); }
+#bookos-recargar[girando] > .urlbar-icon {
+  animation: bookos-pulso-recarga 280ms var(--curva-entrada);
+}
+@keyframes bookos-pulso-recarga {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#bookos-recargar:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 
 /* La estrella, fuera y en su propia píldora. */
 #star-button-box {
@@ -469,8 +653,13 @@
   background: linear-gradient(var(--sbg), var(--sbg)), var(--card) !important;
   box-shadow: var(--sombra-flotante);
   justify-content: center;
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 #star-button-box:hover { background: linear-gradient(var(--hov), var(--hov)), linear-gradient(var(--sbg), var(--sbg)), var(--card) !important; }
+#star-button-box:active {
+  background: linear-gradient(var(--act), var(--act)), linear-gradient(var(--sbg), var(--sbg)), var(--card) !important;
+  transform: scale(.96);
+}
 #star-button:not([starred]) { list-style-image: url("iconos/star.svg") !important; }
 #star-button {
   width: 18px !important;
@@ -526,8 +715,8 @@
  * aquí solo se le da la curva de BookOS. Sin bordes ni redondeo: la ventana
  * ocupa la pantalla entera y el compositor oculta panel y dock. */
 :root[inFullscreen] #navigator-toolbox[fullscreenShouldAnimate] {
-  transition-timing-function: cubic-bezier(.25,.46,.45,.94) !important;
-  transition-duration: 280ms !important;
+  transition-timing-function: var(--curva-entrada) !important;
+  transition-duration: var(--dur-panel) !important;
 }
 /* El marco lo pinta la raíz y la caja es transparente: flotando sobre la
  * página de inicio, que empieza arriba del todo, se veía el fondo a través. */
@@ -541,15 +730,22 @@
   border-radius: 10px !important;
   margin: 0 0 8px 8px !important;
   padding: 4px 10px !important;
-  box-shadow: 0 4px 20px rgba(0,0,0,.15) !important;
+  box-shadow: var(--sombra-flotante) !important;
   font-size: 12px;
 }
 
 /* Al estar fuera del flujo, la barra no sube con la caja de herramientas
- * cuando el modo enfoque la esconde: se oculta con ella. */
+ * cuando el modo enfoque la esconde: se oculta suavemente con ella. */
 /* En la pestaña nueva no: la barra está fija en el centro y es lo único que
  * hay para escribir. */
-:root[fullscreenNavToolboxHidden]:not([bookos-nueva]) #nav-bar { visibility: hidden; }
+:root[inFullscreen]:not([bookos-nueva]) #nav-bar {
+  transition: opacity var(--dur-salida) var(--curva), transform var(--dur-ui) var(--curva-entrada);
+}
+:root[fullscreenNavToolboxHidden]:not([bookos-nueva]) #nav-bar {
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+}
 
 /* Firefox apaga un botón desactivado con opacity: .5 en el botón entero, y
  * la píldora va dentro: sobre la página se volvía translúcida. Se apaga
@@ -567,61 +763,118 @@
 }
 /* Visible, la barra tiene su franja y la web empieza debajo: nunca tapa la
  * página ni su menú de navegación. La franja no se anima (margin es layout y
- * la web entera se volvería a maquetar en cada fotograma); cambia de golpe y
- * BookosScrollChild devuelve ese alto en scroll en el mismo instante, así que
- * la web no se mueve. Lo único que se ve moverse es la barra. */
-:root:not([bookos-barra="oculta"], [bookos-nueva], [inFullscreen]) #tabbrowser-tabpanels {
+ * la web entera se volvería a maquetar en cada fotograma). Al empezar a
+ * moverse la franja se cede de una vez y la página se dibuja desplazada lo
+ * que aún ocupa la barra: en pantalla no cambia nada, el alto que gana la web
+ * queda por debajo de la ventana y va asomando según sube la barra. Así la
+ * página va pegada al borde de la barra, como en Safari, sin tocar su scroll. */
+:root:not([bookos-barra="oculta"], [bookos-barra="moviendo"], [bookos-nueva], [inFullscreen]) #tabbrowser-tabpanels {
   margin-top: var(--alto-barra);
-  /* Al aparecer, la franja se reserva cuando la barra (opaca, encima) ya
-   * está casi entera: el salto queda tapado. Antes se reservaba al
-   * instante y era una banda vacía que surgía de golpe: el «pop». Al
-   * ocultarse va al revés, sin espera: la web ocupa el hueco ya y la barra
-   * se desvanece encima de ella. */
-  /* 200 ms: con la barra ya casi opaca. Con 600 tapaba el menú fijo de la
-   * web (bookos.es) más de medio segundo. */
-  transition: margin-top 0s linear 200ms;
+}
+:root[bookos-barra="moviendo"]:not([bookos-nueva], [inFullscreen], [bookos-barra-fija]) #tabbrowser-tabpanels {
+  transform: translateY(calc(var(--alto-barra) * (1 - var(--bookos-barra-p, 0))));
 }
 /* El fondo de la franja lo lleva la propia barra, para que entre y salga
  * con ella en vez de aparecer de golpe. En la pestaña nueva flota sobre el
  * fondo y sigue transparente. */
-:root:not([bookos-nueva], [inFullscreen]) #nav-bar { background: var(--bg) !important; }
-/* #urlbar aparte: es un popover y se pinta en la capa superior, así que no
- * hereda la opacidad ni el desplazamiento de #nav-bar. */
-/* Entrar y salir no son simétricos: al volver llega con un muelle que se
- * asienta (orienta: «ya está aquí»); al irse acelera y no rebota, para no
- * llamar la atención sobre algo que desaparece. */
-#nav-bar, #urlbar {
+:root:not([bookos-nueva], [inFullscreen]) #nav-bar {
+  background: var(--bg) !important;
+  box-shadow: 0 1px 0 var(--div) !important;
+}
+:root[bookos-barra="oculta"][bookos-barra-fija]:not([bookos-nueva], [inFullscreen]) #nav-bar,
+:root[bookos-barra="oculta"]:not([bookos-nueva], [inFullscreen]) #nav-bar:is(:focus-within, :has([open])) {
+  box-shadow: 0 1px 0 var(--div), var(--sombra-flotante) !important;
+}
+/* En reposo #urlbar vive dentro de #nav-bar, así que animar #nav-bar ya lo
+ * mueve y desvanece. Las transiciones aplican al asomar por hover, foco o
+ * popup; al seguir el scroll (--bookos-barra-p) el muelle JS toma el relevo. */
+#nav-bar {
   transform-origin: 50% 0;
-  /* El mismo muelle que el indicador de recarga, muestreado en linear():
-   * ζ 0,72 y periodo 0,5 s; rebasa un 4 % y se asienta. */
   transition:
-    transform 600ms linear(0, 0.042, 0.145, 0.277, 0.418, 0.554, 0.675, 0.778, 0.861, 0.925, 0.971, 1.003, 1.023, 1.034, 1.038, 1.038, 1.035, 1.03, 1.025, 1.019, 1.014, 1.01, 1.007, 1.004, 1),
-    opacity 360ms cubic-bezier(0,0,.2,1);
+    transform 290ms var(--curva-apple),
+    opacity 120ms var(--curva-entrada),
+    box-shadow var(--dur-salida) var(--curva);
 }
-/* Se va hacia arriba a la vez que se desvanece, por detrás de las pestañas:
- * orienta sobre adónde ha ido y por dónde volverá.
- * Sin visibility: hidden a propósito: un elemento invisible no puede
- * recibir el foco, y Ctrl+L (o Tab) tiene que poder entrar en la barra
- * escondida; al tener el foco, :focus-within la vuelve a mostrar. */
-:root[bookos-barra="oculta"] #nav-bar:not(:focus-within),
-:root[bookos-barra="oculta"] #nav-bar:not(:focus-within) #urlbar {
-  transform: translateY(-20px) scale(.96);
+#nav-bar-customization-target {
+  transform-origin: 50% 0;
+  transition:
+    transform 290ms var(--curva-apple-pildora),
+    opacity 170ms var(--curva-entrada) 25ms;
+}
+:root:not([bookos-nueva], [inFullscreen], [bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])) {
+  transform: translateY(calc(-100% * var(--bookos-barra-p, 0)));
+}
+:root:not([bookos-nueva], [inFullscreen], [bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])) #nav-bar-customization-target {
+  /* Solo en la última mitad: antes de eso la barra ya se va por sí sola y
+   * desvanecerla pronto era lo que la hacía parecer disolverse. */
+  opacity: calc(1 - clamp(0, (var(--bookos-barra-p, 0) - 0.5) * 2, 1));
+}
+:root[bookos-barra="oculta"]:not([bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])) {
+  box-shadow: none !important;
+  transition:
+    transform 250ms var(--curva-apple-salida),
+    opacity 150ms var(--curva-apple-salida) 70ms,
+    box-shadow 120ms var(--curva);
+}
+:root[bookos-barra="oculta"]:not([bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])) #nav-bar-customization-target {
+  transition:
+    transform 200ms var(--curva-apple-salida),
+    opacity 140ms var(--curva-apple-salida);
+}
+:root[bookos-barra="oculta"]:not([bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])) * {
+  pointer-events: none !important;
+}
+:root[bookos-barra-dinamica] :is(#nav-bar, #nav-bar-customization-target) {
+  transition: none !important;
+}
+:root[bookos-nueva] :is(#nav-bar, #nav-bar-customization-target) {
+  transform: none !important;
+  opacity: 1 !important;
+  transition: none !important;
+  box-shadow: none !important;
+}
+:root[bookos-sin-transicion-barra] :is(#nav-bar, #nav-bar-customization-target, #tabbrowser-tabpanels) {
+  transition: none !important;
+}
+/* Zona superior para asomar la barra con el puntero cuando está oculta. */
+#bookos-borde-barra {
+  position: absolute;
+  top: 100%;
+  left: var(--bookos-contenido-izquierda, 0px);
+  right: var(--bookos-contenido-derecha, 0px);
+  height: 8px;
+  z-index: 4;
+  pointer-events: none;
+}
+:root[bookos-barra="oculta"]:not([bookos-barra-fija], [bookos-nueva], [inFullscreen], [bookos-vista]) #bookos-borde-barra {
+  pointer-events: auto;
+}
+/* Barra fina de progreso bajo las pestañas. */
+#bookos-progreso {
+  position: absolute;
+  top: 100%;
+  left: var(--bookos-contenido-izquierda, 0px);
+  right: var(--bookos-contenido-derecha, 0px);
+  height: 2px;
+  background: var(--blue);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--bookos-progreso, 0));
   opacity: 0;
-  transition:
-    transform 420ms cubic-bezier(.4,0,.6,1),
-    opacity 380ms cubic-bezier(.4,0,.6,1);
+  pointer-events: none;
+  z-index: 5;
+  /* El avance lo lleva el bucle de bookos.uc.js; aquí solo el fundido. */
+  transition: opacity 150ms var(--curva);
 }
+#bookos-progreso[data-activo] { opacity: 1; }
+:root:is([bookos-nueva], [bookos-vista]) #bookos-progreso { display: none; }
+
 /* Los botones que Firefox añade a la barra al cargar (traducir, lector)
  * aparecían de golpe y empujaban a los demás. */
 #page-action-buttons > :not([hidden]) {
-  animation: bookos-aparece 220ms cubic-bezier(.2,1.25,.4,1);
+  animation: bookos-icono-entra 150ms var(--curva-entrada);
 }
-:root[bookos-barra="oculta"] #nav-bar:not(:focus-within) * {
-  pointer-events: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  #nav-bar, #urlbar, #tabbrowser-tabpanels { transition: none !important; }
-  #page-action-buttons > * { animation: none !important; }
+@keyframes bookos-icono-entra {
+  from { opacity: 0; transform: scale(.85); }
 }
 
 /* ── Fila del título: enfoque, extensiones y menú ───────────────────────── */
@@ -649,52 +902,63 @@
   padding: 6px !important;
   border-radius: 6px !important;
   background: transparent !important;
-  transition: background-color 120ms var(--curva);
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 #bookos-acciones > .toolbarbutton-1:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack),
 #bookos-acciones > .toolbarbutton-1[open] > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
   background: var(--hov) !important;
   fill: var(--tx);
 }
-/* El menú principal, en la fila de pestañas: misma píldora que sus vecinos. */
-/* Medido: los botones de la fila ocupan y=40..78 (38px de alto, 38 de
- * ancho) y este quedaba en 44..82 y 40 de ancho, porque no lleva el margen
- * inferior de los toolbarbutton de la fila. */
-#PanelUI-button { margin-inline-end: 8px !important; margin-bottom: 4px !important; align-items: center; }
+#bookos-acciones > .toolbarbutton-1:not([disabled]):active > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+  background: var(--act) !important;
+  transform: scale(.96);
+}
+/* El menú principal, en la fila de pestañas (solo en horizontal). */
 #PanelUI-menu-button {
   list-style-image: url("iconos/view-columns.svg") !important;
   margin: 0 !important;
   padding: 0 !important;
-  fill: var(--tx);
 }
-#PanelUI-menu-button > .toolbarbutton-badge-stack {
-  width: 38px !important;
-  height: var(--alto-control) !important;
-  padding: 11px !important;
-  border-radius: 12px !important;
-  background: var(--card) !important;
-  box-shadow: var(--sombra-reposo);
-  transition: background-color 120ms var(--curva);
-}
-#PanelUI-menu-button:is(:hover, [open]) > .toolbarbutton-badge-stack {
-  background: color-mix(in srgb, var(--card), var(--tx) 5%) !important;
+@media not -moz-pref("sidebar.verticalTabs") {
+  #PanelUI-button { margin-inline-end: 8px !important; margin-bottom: 4px !important; align-items: center; }
+  #PanelUI-menu-button { fill: var(--tx); }
+  #PanelUI-menu-button > .toolbarbutton-badge-stack {
+    width: 38px !important;
+    height: var(--alto-control) !important;
+    padding: 11px !important;
+    border-radius: 12px !important;
+    background: var(--card) !important;
+    box-shadow: var(--sombra-reposo);
+    transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
+  }
+  #PanelUI-menu-button:is(:hover, [open]) > .toolbarbutton-badge-stack {
+    background: color-mix(in srgb, var(--card), var(--tx) 5%) !important;
+  }
+  #PanelUI-menu-button:not([disabled]):active > .toolbarbutton-badge-stack {
+    background: color-mix(in srgb, var(--card), var(--tx) 10%) !important;
+    transform: scale(.96);
+  }
 }
 #unified-extensions-button { list-style-image: url("iconos/puzzle-piece.svg") !important; }
 /* El título no debe pasar por debajo de estos botones. */
 #TabsToolbar::before { inset-inline: 220px !important; }
+@media (max-width: 680px) {
+  :root:not([popup-window]) #TabsToolbar::before { inset-inline: 16px 210px !important; }
+  @media -moz-pref("sidebar.verticalTabs") {
+    :root:not([popup-window]) #TabsToolbar::before { inset-inline: 72px 210px !important; }
+  }
+}
 
 /* ── Barra de navegación centrada ───────────────────────────────────────── */
 /* Los muelles de los lados reparten el sobrante a partes iguales, y un hueco
- * al final del mismo ancho que atrás/adelante equilibra ese grupo: así la
- * barra de direcciones queda en el centro de la ventana. 94px es lo que mide
- * el grupo (50 + 44, medido con getBoundingClientRect). Los muelles de
- * Firefox llevan un tope de ancho (112px) que dejaba el sobrante a la derecha. */
+ * al final se encoge si falta ancho en ventanas estrechas o emergentes. */
 #nav-bar toolbarspring { max-width: none !important; }
 #nav-bar-customization-target::after {
   content: "";
-  flex: none;
-  width: 94px;
+  flex: 0 1 94px;
+  min-width: 0;
 }
+:root[popup-window] #nav-bar-customization-target::after { display: none; }
 
 /* ── Menús, paneles y desplegables ──────────────────────────────────────── */
 /* Tokens del sistema de diseño de Firefox apuntando a los de BookOS: con
@@ -759,6 +1023,11 @@ menupopup menuseparator::before { border-color: var(--div) !important; }
 .subviewbutton:not([disabled]):hover:active,
 .subviewbutton[open] { background-color: var(--act) !important; }
 toolbarseparator { border-color: var(--div) !important; }
+/* AutoCompleteParent pone en línea color-scheme: light|dark según el fondo de
+ * la página. Nuestro fondo (--card) sigue a la ventana, no a la página, y la
+ * lista pinta con FieldText: en un portal de Wi-Fi claro con el sistema en
+ * oscuro salía texto negro sobre --card oscuro. */
+#PopupAutoComplete { color-scheme: light dark !important; }
 
 /* Las entradas del menú que no hacen nada aquí: cuenta de Firefox (las
  * políticas la desactivan), IA, perfiles múltiples y recomendaciones. */
@@ -815,29 +1084,119 @@ toolbarseparator { border-color: var(--div) !important; }
   overflow-y: auto;
   background: var(--bg);
   opacity: 0;
-  transition: opacity 220ms cubic-bezier(.25,.46,.45,.94);
+  transition: opacity 150ms var(--curva-salida);
 }
-#bookos-vista-pestanas[abierta] { opacity: 1; }
+#bookos-vista-pestanas[abierta] {
+  opacity: 1;
+  transition: opacity var(--dur-salida) var(--curva-entrada);
+}
 /* La urlbar va en la capa superior (popover) y se pintaba encima de la vista. */
 :root[bookos-vista] :is(#nav-bar, #urlbar) { visibility: hidden; }
+.bookos-vista-barra {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 32px 0;
+  max-width: 640px;
+  margin-inline: auto;
+}
+.bookos-buscar-caja {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.bookos-buscar-icono {
+  position: absolute;
+  inset-inline-start: 12px;
+  width: 16px;
+  height: 16px;
+  list-style-image: url("iconos/magnifying-glass.svg");
+  -moz-context-properties: fill;
+  fill: var(--tx2);
+  pointer-events: none;
+}
+.bookos-buscar-pestanas {
+  width: 100%;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding: 8px 14px 8px 36px;
+  border: none;
+  border-radius: 14px;
+  background: var(--sbg);
+  color: var(--tx);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+.bookos-buscar-pestanas::placeholder { color: var(--tx2); }
+.bookos-buscar-pestanas:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.bookos-vista-nueva {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--sombra-reposo);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
+}
+.bookos-vista-nueva:hover { background: color-mix(in srgb, var(--card), var(--tx) 5%); }
+.bookos-vista-nueva:active { background: color-mix(in srgb, var(--card), var(--tx) 10%); transform: scale(.98); }
+.bookos-vista-nueva:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.bookos-vista-nueva > image {
+  width: 16px;
+  height: 16px;
+  list-style-image: url("iconos/plus.svg");
+  -moz-context-properties: fill;
+  fill: currentColor;
+}
+.bookos-vista-vacio {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--tx2);
+  padding: 48px 16px;
+}
+.bookos-vista-vacio[hidden] { display: none; }
 .bookos-rejilla {
   display: grid;
   grid-template-columns: repeat(auto-fill, 260px);
   justify-content: center;
   gap: 24px;
-  padding: 32px;
+  padding: 20px 32px 32px;
   /* Las tarjetas llegan desde un poco más grandes, como si la página se
    * alejara hasta su sitio en la cuadrícula. */
-  transform: scale(1.04);
-  transition: transform 280ms cubic-bezier(.25,.46,.45,.94);
+  transform: scale(1.03);
+  transition: transform var(--dur-salida) var(--curva-salida);
 }
-#bookos-vista-pestanas[abierta] .bookos-rejilla { transform: none; }
+#bookos-vista-pestanas[abierta] .bookos-rejilla {
+  transform: none;
+  transition: transform var(--dur-panel) var(--curva-entrada);
+}
 .bookos-tarjeta {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   min-width: 0;
+  transition: opacity 140ms var(--curva-salida), transform 140ms var(--curva-salida);
+}
+.bookos-tarjeta[hidden] { display: none; }
+.bookos-tarjeta[cerrando] {
+  opacity: 0;
+  transform: scale(.92);
+  pointer-events: none;
 }
 .bookos-seleccionar {
   display: flex;
@@ -853,6 +1212,7 @@ toolbarseparator { border-color: var(--div) !important; }
   cursor: pointer;
 }
 .bookos-miniatura {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -864,13 +1224,28 @@ toolbarseparator { border-color: var(--div) !important; }
   box-shadow: var(--sombra-flotante);
   outline: 3px solid transparent;
   outline-offset: 2px;
-  transition: transform 120ms var(--curva), outline-color 120ms var(--curva);
+  transition: transform var(--dur-micro) var(--curva), outline-color var(--dur-micro) var(--curva);
 }
-.bookos-miniatura > img { width: 48px; height: 48px; }
-.bookos-miniatura > canvas { display: none; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.bookos-miniatura[con-miniatura] > img { display: none; }
-.bookos-miniatura[con-miniatura] > canvas { display: block; }
+.bookos-miniatura > img {
+  width: 48px;
+  height: 48px;
+  transition: opacity 160ms var(--curva);
+}
+.bookos-miniatura > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  opacity: 0;
+  transition: opacity 160ms var(--curva);
+}
+.bookos-miniatura[con-miniatura] > img { opacity: 0; }
+.bookos-miniatura[con-miniatura] > canvas { opacity: 1; }
 .bookos-tarjeta:hover .bookos-miniatura { transform: scale(1.02); }
+.bookos-tarjeta:active .bookos-miniatura { transform: scale(.98); }
 .bookos-tarjeta[seleccionada] .bookos-miniatura,
 .bookos-seleccionar:focus-visible .bookos-miniatura { outline-color: var(--blue); }
 .bookos-seleccionar:focus-visible { outline: none; }
@@ -882,30 +1257,41 @@ toolbarseparator { border-color: var(--div) !important; }
   border: 1px dashed color-mix(in srgb, var(--tx) 30%, transparent);
   box-sizing: border-box;
 }
-.bookos-tarjeta[descargada] .bookos-miniatura > canvas { display: none; }
+.bookos-tarjeta[descargada] .bookos-miniatura > canvas { opacity: 0; }
 .bookos-tarjeta[descargada] .bookos-miniatura > img {
-  display: block;
   filter: grayscale(1) brightness(.8);
   opacity: .65;
 }
-.bookos-descargar {
+.bookos-descargar,
+.bookos-cerrar {
   position: absolute;
   top: 8px;
-  inset-inline-end: 8px;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
   border-radius: 999px;
-  background: var(--card) url("iconos/moon.svg") center / 14px no-repeat;
   -moz-context-properties: fill;
   fill: var(--tx);
   box-shadow: var(--sombra-flotante);
   cursor: pointer;
   opacity: 0;
+  transition: opacity var(--dur-micro) var(--curva), background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
-.bookos-tarjeta:is(:hover, :focus-within) .bookos-descargar:enabled { opacity: 1; }
-.bookos-descargar:hover:enabled { background-color: color-mix(in srgb, var(--card), var(--tx) 10%); }
+.bookos-descargar {
+  inset-inline-end: 8px;
+  background: var(--card) url("iconos/moon.svg") center / 14px no-repeat;
+}
+.bookos-cerrar {
+  inset-inline-start: 8px;
+  background: var(--card) url("iconos/x-mark.svg") center / 14px no-repeat;
+}
+.bookos-tarjeta:is(:hover, :focus-within) .bookos-descargar:enabled,
+.bookos-tarjeta:is(:hover, :focus-within) .bookos-cerrar { opacity: 1; }
+.bookos-descargar:hover:enabled,
+.bookos-cerrar:hover { background-color: color-mix(in srgb, var(--card), var(--tx) 10%); }
+.bookos-descargar:active:enabled,
+.bookos-cerrar:active { transform: scale(.94); }
 .bookos-descargar:disabled { cursor: default; }
 .bookos-descargar:focus-visible, .bookos-cerrar:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .bookos-pie {
@@ -914,27 +1300,6 @@ toolbarseparator { border-color: var(--div) !important; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.bookos-cerrar {
-  position: absolute;
-  top: 8px;
-  inset-inline-start: 8px;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: var(--card) url("iconos/x-mark.svg") center / 14px no-repeat;
-  -moz-context-properties: fill;
-  fill: var(--tx);
-  box-shadow: var(--sombra-flotante);
-  opacity: 0;
-  transition: opacity 120ms var(--curva);
-}
-.bookos-tarjeta:is(:hover, :focus-within) .bookos-cerrar { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  #bookos-vista-pestanas, .bookos-rejilla,
-  .bookos-miniatura, .bookos-cerrar { transition: none !important; }
 }
 
 /* ── Página de inicio ───────────────────────────────────────────────────── */
@@ -1017,9 +1382,10 @@ toolbarseparator { border-color: var(--div) !important; }
   border-radius: 18px;
   background: var(--card);
   box-shadow: var(--sombra-flotante);
-  transition: transform 120ms var(--curva);
+  transition: transform var(--dur-micro) var(--curva);
 }
 .bookos-favorito:hover > :is(img, .bookos-inicial) { transform: scale(1.06); }
+.bookos-favorito:active > :is(img, .bookos-inicial) { transform: scale(.98); }
 .bookos-inicial {
   display: flex;
   align-items: center;
@@ -1056,9 +1422,10 @@ toolbarseparator { border-color: var(--div) !important; }
   font-weight: 600;
   box-shadow: var(--sombra-flotante);
   cursor: pointer;
-  transition: background-color 120ms var(--curva);
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 .bookos-personalizar:hover { background: color-mix(in srgb, var(--card), var(--tx) 5%); }
+.bookos-personalizar:active { background: color-mix(in srgb, var(--card), var(--tx) 10%); transform: scale(.98); }
 .bookos-personalizar:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .bookos-panel-inicio {
   position: absolute;
@@ -1070,15 +1437,21 @@ toolbarseparator { border-color: var(--div) !important; }
   background: var(--bg);
   color: var(--tx);
   box-shadow: var(--sombra-popover);
-  animation: bookos-aparece 180ms cubic-bezier(.32,1.3,.5,1);
+  opacity: 0;
+  transform: translateY(8px) scale(.96);
+  pointer-events: none;
+  transition: opacity 140ms var(--curva-salida), transform 140ms var(--curva-salida);
+}
+.bookos-panel-inicio[data-abierto] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition: opacity var(--dur-salida) var(--curva-popover), transform var(--dur-salida) var(--curva-popover);
 }
 .bookos-panel-inicio[hidden] { display: none; }
 /* La barra de búsqueda va en la capa superior y montaba sobre el panel en
  * ventanas estrechas: mientras se personaliza, se aparta. */
 :root[bookos-personalizando] #urlbar { visibility: hidden; }
-@keyframes bookos-aparece {
-  from { opacity: 0; transform: translateY(8px) scale(.97); }
-}
 .bookos-seccion { padding: 12px 8px 6px; font-size: 12px; font-weight: 500; color: var(--tx2); }
 .bookos-tarjeta-ajustes { border-radius: 14px; background: var(--card); overflow: hidden; }
 .bookos-fila {
@@ -1090,6 +1463,7 @@ toolbarseparator { border-color: var(--div) !important; }
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--dur-micro) var(--curva);
 }
 .bookos-fila + .bookos-fila { box-shadow: inset 16px 0.5px 0 0 var(--card), inset 0 0.5px 0 0 var(--div); }
 .bookos-fila:hover { background: var(--hov); }
@@ -1122,9 +1496,19 @@ toolbarseparator { border-color: var(--div) !important; }
 .bookos-interruptor:checked { background: var(--blue); }
 .bookos-interruptor:checked::after { transform: translateX(18px); }
 .bookos-interruptor:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) {
-  .bookos-panel-inicio { animation: none; }
-  .bookos-interruptor, .bookos-interruptor::after { transition: none; }
+@media (max-height: 680px) {
+  .bookos-hora { font-size: 48px; }
+  .bookos-reloj { bottom: calc(48% + 33px + 18px); }
+  .bookos-favoritos { top: calc(52% + 33px + 20px); gap: 12px; }
+}
+@media (max-height: 540px) {
+  .bookos-reloj { display: none; }
+  :root[bookos-nueva] #urlbar-container { top: calc(36% - 33px); }
+  .bookos-favoritos {
+    top: calc(36% + 33px + 20px);
+    max-height: calc(64% - 108px);
+    overflow-y: auto;
+  }
 }
 
 /* ── Gesto de deslizar para ir atrás/adelante ───────────────────────────── */
@@ -1145,7 +1529,7 @@ toolbarseparator { border-color: var(--div) !important; }
  * transición en línea y esta deja de aplicar. */
 #historySwipeAnimationPreviousArrow,
 #historySwipeAnimationNextArrow {
-  transition: translate 180ms cubic-bezier(.2,.8,.3,1);
+  transition: translate 60ms linear;
 }
 .swipe-nav-icon {
   overflow: visible;
@@ -1153,16 +1537,19 @@ toolbarseparator { border-color: var(--div) !important; }
   transform-box: fill-box;
   transform-origin: center;
 }
+@media (prefers-color-scheme: dark) {
+  .swipe-nav-icon { filter: none; }
+}
 .swipe-nav-icon-circle {
   stroke: var(--brd) !important;
   stroke-width: 1px;
-  transition: fill 120ms var(--curva) !important;
+  transition: fill var(--dur-micro) var(--curva) !important;
 }
 .swipe-nav-icon-arrow {
   fill: var(--tx) !important;
   stroke: var(--tx);
   stroke-width: 0.6px;
-  transition: fill 120ms var(--curva) !important;
+  transition: fill var(--dur-micro) var(--curva) !important;
 }
 .will-navigate > .swipe-nav-icon-arrow { fill: var(--on-accent, #fff) !important; stroke: var(--on-accent, #fff); }
 .swipe-nav-icon-circle-outline {
@@ -1171,13 +1558,11 @@ toolbarseparator { border-color: var(--div) !important; }
   stroke-width: 2px;
 }
 .will-navigate > .swipe-nav-icon-circle-outline { opacity: .3 !important; }
-.swipe-nav-icon.will-navigate { animation: bookos-rebote 250ms cubic-bezier(.34,1.4,.64,1); }
+.swipe-nav-icon.will-navigate { animation: bookos-rebote var(--dur-ui) var(--curva-entrada); }
 @keyframes bookos-rebote {
-  50% { transform: scale(1.12); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .swipe-nav-icon.will-navigate { animation: none; }
-  #historySwipeAnimationPreviousArrow, #historySwipeAnimationNextArrow { transition: none; }
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
 }
 
 /* La capa pertenece a la interfaz: las webs no pueden cubrir el indicador
@@ -1186,30 +1571,40 @@ toolbarseparator { border-color: var(--div) !important; }
   position: fixed;
   height: 128px;
   overflow: hidden;
+  contain: layout style;
   z-index: 8;
   pointer-events: none;
 }
 #bookos-recarga[hidden] { display: none; }
+.bookos-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .bookos-recarga-indicador {
   position: absolute;
   top: 8px;
   left: 50%;
   display: flex;
   align-items: center;
-  /* De bolita (44px, solo el icono) a cápsula de ancho fijo según
-   * --recarga-forma; el ancho final es estable aunque el mensaje cambie. */
+  /* De bolita (44px, solo el icono) a cápsula según --recarga-extra y
+   * --recarga-forma; el ancho se ajusta al texto con relleno simétrico. */
   gap: calc(8px * max(0, var(--recarga-forma, 0)));
-  width: calc(44px + 180px * max(0, var(--recarga-forma, 0)));
+  width: calc(44px + var(--recarga-extra, 148px) * max(0, var(--recarga-forma, 0)));
   max-width: calc(100% - 32px);
   height: 44px;
   box-sizing: border-box;
   padding: 8px calc(8px + 8px * max(0, var(--recarga-forma, 0))) 8px 8px;
   border-radius: 22px;
+  border: 1px solid var(--brd);
   overflow: hidden;
   background: var(--card);
   color: var(--tx);
-  box-shadow: var(--sombra-flotante);
-  font-size: 12px;
+  box-shadow: var(--sombra-popover);
+  font-size: 13px;
   font-weight: 500;
   opacity: var(--recarga-alfa, 0);
   /* Emerge como una gota: crece al asomar y se deforma con la velocidad del
@@ -1225,15 +1620,38 @@ toolbarseparator { border-color: var(--div) !important; }
   flex: 0 0 28px;
   height: 28px;
   color: var(--blue);
+  transition: color var(--dur-micro) var(--curva);
+}
+.bookos-recarga-aro {
+  position: absolute;
+  inset: 0;
+  width: 28px;
+  height: 28px;
+  transform: rotate(-90deg);
+  transition: opacity var(--dur-micro) var(--curva);
+}
+.bookos-recarga-pista {
+  fill: none;
+  stroke: var(--sbg);
+  stroke-width: 2;
+}
+.bookos-recarga-anillo {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--recarga-progreso, 0) * 100);
 }
 .bookos-recarga-simbolo::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--accent-container);
-  opacity: var(--recarga-progreso, 0);
-  transform: scale(calc(.72 + var(--recarga-progreso, 0) * .28));
+  background: var(--blue);
+  opacity: 0;
+  transform: scale(.72);
+  transition: opacity var(--dur-micro) var(--curva), transform var(--dur-ui) var(--curva-rebote);
 }
 .bookos-recarga-icono {
   /* Sin el transform de la animación, el halo se pintaba sobre el glifo. */
@@ -1254,24 +1672,27 @@ toolbarseparator { border-color: var(--div) !important; }
    * letras cortadas. */
   opacity: clamp(0, (var(--recarga-forma, 0) - .6) * 2.5, 1);
 }
-#bookos-recarga[data-estado="preparado"] .bookos-recarga-simbolo,
-#bookos-recarga[data-estado="cargando"] .bookos-recarga-simbolo { color: var(--on-accent-container); }
-#bookos-recarga[data-estado="cargando"] .bookos-recarga-icono {
+#bookos-recarga:is([data-estado="preparado"], [data-estado="cargando"]) .bookos-recarga-simbolo {
+  color: var(--on-accent, #fff);
+}
+#bookos-recarga:is([data-estado="preparado"], [data-estado="cargando"]) .bookos-recarga-simbolo::before {
+  opacity: 1;
+  transform: scale(1);
+}
+#bookos-recarga:is([data-estado="preparado"], [data-estado="cargando"]) .bookos-recarga-aro {
+  opacity: 0;
+}
+#bookos-recarga:is([data-estado="cargando"], [data-girando]) .bookos-recarga-icono {
   animation: bookos-recarga-gira 750ms linear infinite;
 }
 @keyframes bookos-recarga-gira {
   from { transform: rotate(var(--recarga-giro)); }
   to { transform: rotate(calc(var(--recarga-giro) + 360deg)); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .bookos-recarga-icono { transform: none; }
-  .bookos-recarga-indicador { transform: translate(-50%, var(--recarga-y, -56px)); }
-  #bookos-recarga[data-estado="cargando"] .bookos-recarga-icono { animation: none; }
-}
 
 /* ── Aviso de zoom con la barra oculta ──────────────────────────────────── */
 /* Misma cápsula que el indicador de recarga: misma altura, radio, fondo y
- * sombra, y el mismo muelle de entrada que la barra. */
+ * sombra, dentro del rango de duraciones del HIG (§1, §7). */
 #bookos-zoom {
   position: fixed;
   z-index: 8;
@@ -1290,16 +1711,16 @@ toolbarseparator { border-color: var(--div) !important; }
   translate: -50% 0;
   transform-origin: 50% 0;
   transition:
-    transform 600ms linear(0, 0.042, 0.145, 0.277, 0.418, 0.554, 0.675, 0.778, 0.861, 0.925, 0.971, 1.003, 1.023, 1.034, 1.038, 1.038, 1.035, 1.03, 1.025, 1.019, 1.014, 1.01, 1.007, 1.004, 1),
-    opacity 300ms cubic-bezier(0,0,.2,1);
+    transform 240ms var(--curva-entrada),
+    opacity 160ms var(--curva-entrada);
 }
 #bookos-zoom:not([data-visible]) {
   transform: translateY(-16px) scale(.7);
   opacity: 0;
   pointer-events: none;
   transition:
-    transform 320ms cubic-bezier(.4,0,.6,1),
-    opacity 260ms cubic-bezier(.4,0,.6,1);
+    transform 160ms var(--curva-salida),
+    opacity 140ms var(--curva-salida);
 }
 #bookos-zoom[hidden] { display: none; }
 .bookos-zoom-boton {
@@ -1315,8 +1736,11 @@ toolbarseparator { border-color: var(--div) !important; }
   background: transparent;
   color: inherit;
   font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 .bookos-zoom-boton:hover { background: var(--sbg); }
+.bookos-zoom-boton:active { background: var(--act); transform: scale(.96); }
 .bookos-zoom-boton:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .bookos-zoom-boton > image {
   width: 16px;
@@ -1331,6 +1755,74 @@ toolbarseparator { border-color: var(--div) !important; }
 .bookos-zoom-valor { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .bookos-zoom-boton[data-accion="restablecer"] { color: var(--blue); }
 .bookos-zoom-boton[data-accion="restablecer"][disabled] { display: none; }
+
+/* ── Cambio de tema claro/oscuro ───────────────────────────────────────── */
+/* Solo mientras dura el cambio (bookos.uc.js pone la marca); los tokens
+ * cambian de golpe con la media query y el fundido se lo da la transición. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[bookos-cambiando-tema],
+  :root[bookos-cambiando-tema] * {
+    transition: background-color var(--dur-salida) var(--curva), color var(--dur-salida) var(--curva),
+      border-color var(--dur-salida) var(--curva), fill var(--dur-salida) var(--curva),
+      stroke var(--dur-salida) var(--curva), box-shadow var(--dur-salida) var(--curva) !important;
+  }
+}
+
+/* ── Movimiento reducido (HIG §7, §11) ─────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  #bookos-zoom, #bookos-zoom:not([data-visible]) { transition: opacity 150ms linear; transform: none; }
+  #nav-bar, #nav-bar-customization-target, #tabbrowser-tabpanels,
+  #navigator-toolbox[fullscreenShouldAnimate],
+  #bookos-progreso,
+  .bookos-rejilla, .bookos-tarjeta, .bookos-miniatura, .bookos-miniatura > canvas,
+  .bookos-miniatura > img, .bookos-cerrar, .bookos-descargar,
+  .bookos-interruptor, .bookos-interruptor::after,
+  .bookos-favorito > :is(img, .bookos-inicial), .bookos-personalizar,
+  .bookos-vista-nueva, .bookos-zoom-boton, .bookos-fila,
+  .tab-background, .tab-close-button, .titlebar-button,
+  #TabsToolbar-customization-target > .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack),
+  #nav-bar .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack),
+  #bookos-acciones > .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack),
+  #PanelUI-menu-button > .toolbarbutton-badge-stack,
+  #bookos-pestanas-vertical > .toolbarbutton-icon,
+  #star-button-box, #bookos-recargar > .urlbar-icon, #urlbar > .urlbar-background,
+  #tabs-newtab-button, #vertical-tabs-newtab-button,
+  .bookos-recarga-simbolo, .bookos-recarga-simbolo::before, .bookos-recarga-aro,
+  #historySwipeAnimationPreviousArrow, #historySwipeAnimationNextArrow,
+  .swipe-nav-icon-circle, .swipe-nav-icon-arrow {
+    transition: none !important;
+  }
+  #page-action-buttons > *,
+  #bookos-recargar[girando] > .urlbar-icon,
+  .swipe-nav-icon.will-navigate,
+  #bookos-recarga:is([data-estado="cargando"], [data-girando]) .bookos-recarga-icono {
+    animation: none !important;
+  }
+  #bookos-vista-pestanas, #bookos-vista-pestanas[abierta],
+  .bookos-panel-inicio, .bookos-panel-inicio[data-abierto],
+  #bookos-zoom, #bookos-zoom:not([data-visible]) {
+    transition: opacity 120ms linear !important;
+    transform: none !important;
+  }
+  .bookos-rejilla,
+  :root:not([bookos-nueva], [inFullscreen], [bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])),
+  :root:not([bookos-nueva], [inFullscreen], [bookos-barra-fija]) #nav-bar:not(:focus-within, :has([open])) #nav-bar-customization-target,
+  .bookos-tarjeta[cerrando],
+  .bookos-tarjeta:hover .bookos-miniatura,
+  .bookos-tarjeta:active .bookos-miniatura,
+  .bookos-favorito:hover > :is(img, .bookos-inicial),
+  .bookos-favorito:active > :is(img, .bookos-inicial),
+  .bookos-personalizar:active,
+  .bookos-vista-nueva:active,
+  .bookos-descargar:active:enabled,
+  .bookos-cerrar:active,
+  .bookos-zoom-boton:active,
+  .titlebar-button:active,
+  #star-button-box:active,
+  .toolbarbutton-1:active > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack),
+  #tabs-newtab-button:active, #vertical-tabs-newtab-button:active,
+  #bookos-recargar:active > .urlbar-icon {
+    transform: none !important;
+  }
+  .bookos-recarga-icono { transform: none; }
+  .bookos-recarga-indicador { transform: translate(-50%, var(--recarga-y, -56px)); }
 }

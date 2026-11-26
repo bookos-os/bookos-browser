@@ -11,6 +11,13 @@
   // sistema: así nunca se mezcla con los menús de Firefox.
   const ES = Services.locale.appLocaleAsBCP47.startsWith("es");
   const t = (es, en) => (ES ? es : en);
+  const HTML = "http://www.w3.org/1999/xhtml";
+  const el = (etiqueta, atributos = {}, ...hijos) => {
+    const nodo = document.createElementNS(HTML, etiqueta);
+    for (const [k, v] of Object.entries(atributos)) nodo.setAttribute(k, v);
+    nodo.append(...hijos);
+    return nodo;
+  };
 
   // ── Marca en los paquetes de idioma ───────────────────────────────────────
   // La marca en inglés va dentro de omni.ja (construir.sh), pero cada paquete
@@ -79,7 +86,7 @@
     CustomizableUI.createWidget({
       id: "bookos-pestanas",
       label: t("Todas las pestañas", "All tabs"),
-      tooltiptext: t("Ver todas las pestañas", "Show all tabs"),
+      tooltiptext: t("Ver todas las pestañas (Ctrl+Shift+L)", "Show all tabs (Ctrl+Shift+L)"),
       defaultArea: CustomizableUI.AREA_TABSTRIP,
       onCommand(ev) {
         ev.target.ownerDocument.defaultView.bookosVistaPestanas();
@@ -211,7 +218,24 @@
   enfoque.setAttribute("tooltiptext", t("Modo enfoque (F11)", "Focus mode (F11)"));
   enfoque.addEventListener("command", () => (window.fullScreen = !window.fullScreen));
   acciones.append(enfoque, document.getElementById("unified-extensions-button"));
-  pestanas.append(acciones);
+  const pestanasVertical = document.createXULElement("toolbarbutton");
+  pestanasVertical.id = "bookos-pestanas-vertical";
+  pestanasVertical.className = "toolbarbutton-1";
+  pestanasVertical.setAttribute("label", t("Todas las pestañas", "All tabs"));
+  pestanasVertical.setAttribute("tooltiptext", t("Ver todas las pestañas (Ctrl+Shift+L)", "Show all tabs (Ctrl+Shift+L)"));
+  pestanasVertical.addEventListener("command", () => window.bookosVistaPestanas());
+  pestanas.append(pestanasVertical, acciones);
+
+  const keyset = document.createXULElement("keyset");
+  keyset.id = "bookos-keyset";
+  const teclaVistaGlobal = document.createXULElement("key");
+  teclaVistaGlobal.id = "bookos-key-pestanas";
+  teclaVistaGlobal.setAttribute("key", "L");
+  teclaVistaGlobal.setAttribute("modifiers", "accel,shift");
+  teclaVistaGlobal.setAttribute("reserved", "false");
+  teclaVistaGlobal.addEventListener("command", () => window.bookosVistaPestanas());
+  keyset.append(teclaVistaGlobal);
+  document.getElementById("mainKeyset")?.after(keyset);
 
   // La estrella va fuera de la barra de direcciones, en su propia píldora
   // (diseño de Figma). Es un nodo fijo de #urlbar y no un widget, así que
@@ -229,46 +253,152 @@
   recargar.id = "bookos-recargar";
   recargar.className = "urlbar-page-action";
   recargar.setAttribute("role", "button");
-  recargar.setAttribute("tooltiptext", t("Recargar (F5)", "Reload (F5)"));
+  recargar.setAttribute("tabindex", "0");
   const iconoRecargar = document.createXULElement("image");
   iconoRecargar.className = "urlbar-icon";
   recargar.append(iconoRecargar);
   document.getElementById("page-action-buttons").append(recargar);
-  recargar.addEventListener("click", ev => {
-    if (recargar.hasAttribute("parar")) BrowserCommands.stop();
-    else BrowserCommands.reloadOrDuplicate(ev);
+  const activarRecargar = ev => {
+    if (recargar.hasAttribute("parar")) {
+      BrowserCommands.stop();
+      return;
+    }
+    recargar.removeAttribute("girando");
+    recargar.getBoundingClientRect();
+    recargar.setAttribute("girando", "");
+    BrowserCommands.reloadOrDuplicate(ev);
+  };
+  recargar.addEventListener("animationend", () => recargar.removeAttribute("girando"));
+  recargar.addEventListener("click", activarRecargar);
+  recargar.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      activarRecargar(ev);
+    }
   });
   // Browser:Stop solo está activo mientras la página carga: es la misma
   // señal que usa el botón de Firefox para cambiar a «parar».
   const comandoParar = document.getElementById("Browser:Stop");
-  new MutationObserver(() =>
-    recargar.toggleAttribute("parar", !comandoParar.hasAttribute("disabled"))
-  ).observe(comandoParar, { attributeFilter: ["disabled"] });
+  const actualizarRecargar = () => {
+    const parando = !comandoParar.hasAttribute("disabled");
+    recargar.toggleAttribute("parar", parando);
+    const etiqueta = parando ? t("Detener (Esc)", "Stop (Esc)") : t("Recargar (F5)", "Reload (F5)");
+    recargar.setAttribute("tooltiptext", etiqueta);
+    recargar.setAttribute("aria-label", etiqueta);
+  };
+  actualizarRecargar();
+  new MutationObserver(actualizarRecargar).observe(comandoParar, { attributeFilter: ["disabled"] });
 
   // ── Vista de pestañas (Tab overview) ──────────────────────────────────────
   // Una capa sobre la web con una tarjeta por pestaña: miniatura, título y
   // descargar y cerrar. Clic o Intro va a esa pestaña; Esc o clic fuera, cierra.
-  const HTML = "http://www.w3.org/1999/xhtml";
   const ANCHO_MINIATURA = 260;
+  const reducidoVista = window.matchMedia("(prefers-reduced-motion: reduce)");
   let vista = null;
+  let origenFoco = null;
+  let generacionVista = 0;
 
-  const cerrarVista = () => {
+  const cerrarVista = ({ restaurarFoco = true } = {}) => {
     if (!vista) return;
     const v = vista;
     vista = null;
+    generacionVista++;
     v.toggleAttribute("abierta", false);
-    raiz.removeAttribute("bookos-vista");
-    // El zoom dura más que el fundido; retirarla a los 220ms cortaba los
-    // últimos 60ms. Con movimiento reducido no se espera ningún temporizador.
-    Promise.allSettled(v.getAnimations({ subtree: true }).map(a => a.finished))
-      .then(() => v.remove());
     window.removeEventListener("keydown", teclaVista, true);
+    gBrowser.tabContainer.removeEventListener("TabOpen", alCambiarPestanas);
+    gBrowser.tabContainer.removeEventListener("TabClose", alCambiarPestanas);
+    // El zoom dura más que el fundido; retirarla antes cortaba la salida.
+    Promise.allSettled(v.getAnimations({ subtree: true }).map(a => a.finished)).then(() => {
+      if (!vista) raiz.removeAttribute("bookos-vista");
+      v.remove();
+    });
+    if (restaurarFoco) {
+      const destino = origenFoco?.isConnected ? origenFoco : gBrowser.selectedBrowser;
+      destino?.focus?.();
+    }
+    origenFoco = null;
   };
   function teclaVista(ev) {
-    if (ev.key !== "Escape") return;
+    if (!vista) return;
+    const buscador = vista.querySelector(".bookos-buscar-pestanas");
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (buscador?.value) {
+        buscador.value = "";
+        vista._filtrar?.();
+        buscador.focus();
+      } else {
+        cerrarVista({ restaurarFoco: true });
+      }
+      return;
+    }
+    if (ev.key === "Tab") {
+      const enfocables = [...vista.querySelectorAll("input, button:not(:disabled)")].filter(
+        n => !n.closest("[hidden], [cerrando]")
+      );
+      if (!enfocables.length) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const idx = enfocables.indexOf(document.activeElement);
+      const siguiente =
+        idx === -1
+          ? ev.shiftKey
+            ? enfocables.at(-1)
+            : enfocables[0]
+          : enfocables[(idx + (ev.shiftKey ? -1 : 1) + enfocables.length) % enfocables.length];
+      siguiente?.focus();
+      return;
+    }
+    const tarjetasVisibles = [...vista.querySelectorAll(".bookos-tarjeta:not([hidden], [cerrando])")];
+    if (document.activeElement === buscador) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        tarjetasVisibles[0]?.querySelector(".bookos-seleccionar")?.click();
+      } else if (ev.key === "ArrowDown" && tarjetasVisibles.length) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        tarjetasVisibles[0].querySelector(".bookos-seleccionar")?.focus();
+      }
+      return;
+    }
+    if (ev.key === "Delete" || ev.key === "Backspace") {
+      const tarjeta = document.activeElement?.closest?.(".bookos-tarjeta");
+      if (tarjeta?._cerrar) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        tarjeta._cerrar();
+      }
+      return;
+    }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) return;
     ev.preventDefault();
     ev.stopPropagation();
-    cerrarVista();
+    if (!tarjetasVisibles.length) return;
+    const primeraY = Math.round(tarjetasVisibles[0].getBoundingClientRect().top);
+    let cols = 0;
+    for (const c of tarjetasVisibles) {
+      if (Math.round(c.getBoundingClientRect().top) === primeraY) cols++;
+      else break;
+    }
+    cols = Math.max(1, cols);
+    const actual = document.activeElement?.closest?.(".bookos-tarjeta");
+    const idx = Math.max(0, tarjetasVisibles.indexOf(actual));
+    let destino = idx;
+    if (ev.key === "Home") destino = 0;
+    else if (ev.key === "End") destino = tarjetasVisibles.length - 1;
+    else if (ev.key === "ArrowLeft") destino = Math.max(0, idx - 1);
+    else if (ev.key === "ArrowRight") destino = Math.min(tarjetasVisibles.length - 1, idx + 1);
+    else if (ev.key === "ArrowDown") destino = Math.min(tarjetasVisibles.length - 1, idx + cols);
+    else if (ev.key === "ArrowUp") {
+      if (idx < cols) {
+        buscador?.focus();
+        return;
+      }
+      destino = idx - cols;
+    }
+    tarjetasVisibles[destino]?.querySelector(".bookos-seleccionar")?.focus();
   }
 
   // La miniatura sale de la propia página (drawSnapshot, lo mismo que usan
@@ -296,31 +426,42 @@
     }
   }
 
-  function pintarVista() {
+  function pintarVista({ enfocarActiva = true } = {}) {
     const rejilla = vista.querySelector(".bookos-rejilla");
+    const buscador = vista.querySelector(".bookos-buscar-pestanas");
+    const vacio = vista.querySelector(".bookos-vista-vacio");
     rejilla.replaceChildren();
     const tarjetas = new Map();
     const miniaturas = [];
+    const filtrar = () => {
+      const q = buscador.value.trim().toLowerCase();
+      let visibles = 0;
+      for (const [, c] of tarjetas) {
+        if (c.hasAttribute("cerrando")) continue;
+        const coincide = !q || c._titulo.includes(q) || c._url.includes(q);
+        c.hidden = !coincide;
+        if (coincide) visibles++;
+      }
+      vacio.hidden = visibles > 0;
+    };
+    vista._tarjetas = tarjetas;
+    vista._filtrar = filtrar;
+    buscador.oninput = filtrar;
+
     for (const tab of gBrowser.visibleTabs) {
-      const tarjeta = document.createElementNS(HTML, "div");
-      tarjeta.className = "bookos-tarjeta";
+      const tarjeta = el("div", { class: "bookos-tarjeta" });
       tarjeta.toggleAttribute("seleccionada", tab.selected);
-      const seleccionar = document.createElementNS(HTML, "button");
-      seleccionar.className = "bookos-seleccionar";
-      seleccionar.title = tab.label;
-      const marco = document.createElementNS(HTML, "div");
-      marco.className = "bookos-miniatura";
-      const lienzo = document.createElementNS(HTML, "canvas");
-      const icono = document.createElementNS(HTML, "img");
-      icono.src = tab.getAttribute("image") || "chrome://global/skin/icons/defaultFavicon.svg";
+      tarjeta._titulo = (tab.label || "").toLowerCase();
+      tarjeta._url = (tab.linkedBrowser?.currentURI?.spec || "").toLowerCase();
+      const seleccionar = el("button", { class: "bookos-seleccionar", title: tab.label });
+      const marco = el("div", { class: "bookos-miniatura" });
+      const lienzo = el("canvas");
+      const icono = el("img", { src: tab.getAttribute("image") || "chrome://global/skin/icons/defaultFavicon.svg" });
       marco.append(icono, lienzo);
       miniaturas.push({ tab, lienzo, marco });
-      const pie = document.createElementNS(HTML, "div");
-      pie.className = "bookos-pie";
-      pie.textContent = tab.label;
+      const pie = el("div", { class: "bookos-pie" }, tab.label);
       seleccionar.append(marco, pie);
-      const descargar = document.createElementNS(HTML, "button");
-      descargar.className = "bookos-descargar";
+      const descargar = el("button", { class: "bookos-descargar" });
       const actualizar = () => {
         const descargada = !tab.linkedPanel;
         tarjeta.toggleAttribute("descargada", descargada);
@@ -343,58 +484,147 @@
         if (!tab.linkedPanel) marco.removeAttribute("con-miniatura");
         for (const [t, c] of tarjetas) c.toggleAttribute("seleccionada", t.selected);
       });
-      const cerrar = document.createElementNS(HTML, "button");
-      cerrar.className = "bookos-cerrar";
-      cerrar.title = t("Cerrar pestaña", "Close tab");
-      cerrar.setAttribute("aria-label", cerrar.title);
-      cerrar.addEventListener("click", ev => {
-        ev.stopPropagation();
+      const cerrarTarjeta = () => {
+        if (tarjeta.hasAttribute("cerrando")) return;
+        const visiblesAntes = [...rejilla.querySelectorAll(".bookos-tarjeta:not([hidden], [cerrando])")];
+        const indice = visiblesAntes.indexOf(tarjeta);
+        const focoDentro = tarjeta.contains(document.activeElement);
         gBrowser.removeTab(tab, { animate: false });
         // Si la página pide confirmación para salir, la pestaña sigue ahí.
         if (!vista || !tab.closing) return;
         if (!gBrowser.visibleTabs.length) {
-          cerrarVista();
+          cerrarVista({ restaurarFoco: false });
           return;
         }
         // Solo se quita su tarjeta: repintar la rejilla volvía a pedir la
         // miniatura de todas las pestañas (medido: 80-90 ms con 7, y crece
         // con cada una) y las tarjetas parpadeaban al favicon mientras.
-        tarjeta.remove();
+        tarjeta.setAttribute("cerrando", "");
         tarjetas.delete(tab);
         for (const [t, c] of tarjetas) c.toggleAttribute("seleccionada", t.selected);
+        if (focoDentro) {
+          const siguiente = visiblesAntes[indice + 1] || visiblesAntes[indice - 1];
+          (siguiente?.querySelector(".bookos-seleccionar") || buscador).focus();
+        }
+        const quitar = () => {
+          if (tarjeta.isConnected) tarjeta.remove();
+          filtrar();
+        };
+        if (reducidoVista.matches) quitar();
+        else {
+          tarjeta.addEventListener(
+            "transitionend",
+            ev => {
+              if (ev.target === tarjeta && ev.propertyName === "opacity") quitar();
+            },
+            { once: true }
+          );
+          setTimeout(quitar, 180);
+        }
+      };
+      tarjeta._cerrar = cerrarTarjeta;
+      const cerrar = el("button", {
+        class: "bookos-cerrar",
+        title: t("Cerrar pestaña", "Close tab"),
+        "aria-label": t("Cerrar pestaña", "Close tab"),
+      });
+      cerrar.addEventListener("click", ev => {
+        ev.stopPropagation();
+        cerrarTarjeta();
       });
       tarjeta.append(seleccionar, descargar, cerrar);
       seleccionar.addEventListener("click", () => {
         gBrowser.selectedTab = tab;
-        cerrarVista();
+        cerrarVista({ restaurarFoco: false });
+      });
+      seleccionar.addEventListener("auxclick", ev => {
+        if (ev.button !== 1) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        cerrarTarjeta();
       });
       rejilla.append(tarjeta);
       tarjetas.set(tab, tarjeta);
     }
-    rejilla.querySelector("[seleccionada] .bookos-seleccionar")?.focus();
+    filtrar();
+    if (enfocarActiva) rejilla.querySelector("[seleccionada] .bookos-seleccionar")?.focus();
     return miniaturas;
+  }
+
+  async function cargarMiniaturas(v, gen, miniaturas) {
+    for (const { tab, lienzo, marco } of miniaturas) {
+      await new Promise(requestAnimationFrame);
+      if (vista !== v || generacionVista !== gen) return;
+      if (!marco.isConnected) continue;
+      const ok = await miniatura(tab, lienzo);
+      marco.toggleAttribute("con-miniatura", ok && !!tab.linkedPanel);
+    }
+  }
+
+  function alCambiarPestanas(ev) {
+    if (!vista) return;
+    if (ev.type === "TabClose" && !vista._tarjetas?.has(ev.target)) return;
+    const v = vista;
+    const gen = ++generacionVista;
+    const miniaturas = pintarVista({ enfocarActiva: false });
+    cargarMiniaturas(v, gen, miniaturas);
   }
 
   window.bookosVistaPestanas = () => {
     if (vista) {
-      cerrarVista();
+      cerrarVista({ restaurarFoco: true });
       return;
     }
-    vista = document.createElementNS(HTML, "div");
-    vista.id = "bookos-vista-pestanas";
+    document.getElementById("bookos-vista-pestanas")?.remove();
+    origenFoco = document.activeElement;
+    vista = el("div", {
+      id: "bookos-vista-pestanas",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": t("Todas las pestañas", "All tabs"),
+    });
     // Empieza justo bajo las pestañas, que siguen a la vista; la barra de
     // navegación se esconde mientras (bookos.css, [bookos-vista]).
     vista.style.top = `${pestanas.getBoundingClientRect().bottom}px`;
     raiz.setAttribute("bookos-vista", "");
-    const rejilla = document.createElementNS(HTML, "div");
-    rejilla.className = "bookos-rejilla";
-    vista.append(rejilla);
+
+    const iconoBuscar = document.createXULElement("image");
+    iconoBuscar.className = "bookos-buscar-icono";
+    const buscador = el("input", {
+      type: "search",
+      class: "bookos-buscar-pestanas",
+      placeholder: t("Buscar pestañas…", "Search tabs…"),
+      "aria-label": t("Buscar pestañas", "Search tabs"),
+    });
+    const iconoNueva = document.createXULElement("image");
+    const botonNueva = el(
+      "button",
+      { class: "bookos-vista-nueva" },
+      iconoNueva,
+      t("Nueva pestaña", "New tab")
+    );
+    botonNueva.addEventListener("click", () => {
+      BrowserCommands.openTab();
+      cerrarVista({ restaurarFoco: false });
+    });
+    const barraVista = el(
+      "div",
+      { class: "bookos-vista-barra" },
+      el("div", { class: "bookos-buscar-caja" }, iconoBuscar, buscador),
+      botonNueva
+    );
+    const vacio = el("div", { class: "bookos-vista-vacio", hidden: "" }, t("Ninguna pestaña coincide", "No matching tabs"));
+    const rejilla = el("div", { class: "bookos-rejilla" });
+    vista.append(barraVista, vacio, rejilla);
     vista.addEventListener("click", ev => {
-      if (ev.target === vista || ev.target === rejilla) cerrarVista();
+      if (ev.target === vista || ev.target === rejilla) cerrarVista({ restaurarFoco: true });
     });
     document.documentElement.append(vista);
     const miniaturas = pintarVista();
+    const gen = ++generacionVista;
     window.addEventListener("keydown", teclaVista, true);
+    gBrowser.tabContainer.addEventListener("TabOpen", alCambiarPestanas);
+    gBrowser.tabContainer.addEventListener("TabClose", alCambiarPestanas);
     // Un fotograma después, para que el fundido de entrada tenga de dónde
     // partir.
     const v = vista;
@@ -405,13 +635,8 @@
       // competía con el zoom; se empieza al terminar y se reparte la carga
       // entre fotogramas para que los botones sigan respondiendo.
       await Promise.allSettled(v.getAnimations({ subtree: true }).map(a => a.finished));
-      for (const { tab, lienzo, marco } of miniaturas) {
-        await new Promise(requestAnimationFrame);
-        if (vista !== v) return;
-        if (!marco.isConnected) continue;
-        const ok = await miniatura(tab, lienzo);
-        marco.toggleAttribute("con-miniatura", ok && !!tab.linkedPanel);
-      }
+      if (vista !== v || generacionVista !== gen) return;
+      cargarMiniaturas(v, gen, miniaturas);
     });
   };
 
@@ -423,16 +648,10 @@
   // direcciones de verdad y leer el historial sin pasar por otro proceso.
   // Con el DOM y no con innerHTML: en un documento privilegiado Firefox
   // depura el innerHTML y se quedaba sin los <button> y los <input>.
-  const el = (etiqueta, atributos = {}, ...hijos) => {
-    const nodo = document.createElementNS(HTML, etiqueta);
-    for (const [k, v] of Object.entries(atributos)) nodo.setAttribute(k, v);
-    nodo.append(...hijos);
-    return nodo;
-  };
   const fila = (texto, control) => el("label", { class: "bookos-fila" }, el("span", {}, texto), control);
   const opcionFondo = (valor, texto) => fila(texto, el("input", { type: "radio", name: "fondo", value: valor }));
   const interruptor = (pref, texto) =>
-    fila(texto, el("input", { type: "checkbox", class: "bookos-interruptor", "data-pref": pref }));
+    fila(texto, el("input", { type: "checkbox", role: "switch", class: "bookos-interruptor", "data-pref": pref }));
   const inicio = el(
     "div",
     { id: "bookos-inicio" },
@@ -504,7 +723,15 @@
     inicio.querySelector(".bookos-saludo").textContent = `${saludo} · ${fecha}`;
   }
 
+  let urlsBlob = [];
+  const revocarBlobs = () => {
+    for (const u of urlsBlob) URL.revokeObjectURL(u);
+    urlsBlob = [];
+  };
+  window.addEventListener("unload", revocarBlobs);
+
   async function pintarFavoritos() {
+    revocarBlobs();
     const { NewTabUtils } = ChromeUtils.importESModule("resource://gre/modules/NewTabUtils.sys.mjs");
     // topsiteFrecency: 1 en vez del umbral de Firefox, que dejaba la lista
     // vacía hasta haber visitado cada sitio muchas veces (medido: 0 sitios
@@ -535,7 +762,9 @@
         if (svgHueco) {
           const grande = await PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(sitio.url), 192);
           if (grande && grande.mimeType !== "image/svg+xml") {
-            icono.src = URL.createObjectURL(new Blob([new Uint8Array(grande.rawData)], { type: grande.mimeType }));
+            const urlBlob = URL.createObjectURL(new Blob([new Uint8Array(grande.rawData)], { type: grande.mimeType }));
+            urlsBlob.push(urlBlob);
+            icono.src = urlBlob;
             sinIcono = false;
           }
         }
@@ -549,8 +778,13 @@
         nombre.textContent = dominio;
         enlace.append(sinIcono ? inicial : icono, nombre);
         enlace.addEventListener("click", ev =>
-          openTrustedLinkIn(sitio.url, ev.ctrlKey || ev.button === 1 ? "tab" : "current")
+          openTrustedLinkIn(sitio.url, ev.ctrlKey || ev.metaKey ? "tab" : ev.shiftKey ? "window" : "current")
         );
+        enlace.addEventListener("auxclick", ev => {
+          if (ev.button !== 1) return;
+          ev.preventDefault();
+          openTrustedLinkIn(sitio.url, "tab");
+        });
         return enlace;
       })))
     );
@@ -560,7 +794,10 @@
   function aplicarPrefsInicio() {
     inicio.toggleAttribute("sin-reloj", !Services.prefs.getBoolPref("bookos.inicio.reloj"));
     inicio.toggleAttribute("ocultar-favoritos", !Services.prefs.getBoolPref("bookos.inicio.favoritos"));
-    for (const i of inicio.querySelectorAll(".bookos-interruptor")) i.checked = Services.prefs.getBoolPref(i.dataset.pref);
+    for (const i of inicio.querySelectorAll(".bookos-interruptor")) {
+      i.checked = Services.prefs.getBoolPref(i.dataset.pref);
+      i.setAttribute("aria-checked", String(i.checked));
+    }
   }
 
   // El reloj solo corre con la página de inicio a la vista, y despierta al
@@ -584,13 +821,52 @@
     pintarFavoritos();
   }).observe(raiz, { attributeFilter: ["bookos-nueva"] });
 
-  const mostrarPanel = abierto => {
-    panelInicio.hidden = !abierto;
+  const botonPersonalizar = inicio.querySelector(".bookos-personalizar");
+  botonPersonalizar.setAttribute("aria-expanded", "false");
+  const reducidoInicio = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let panelTimeout = 0;
+  const mostrarPanel = (abierto, { devolverFoco = false } = {}) => {
+    clearTimeout(panelTimeout);
+    botonPersonalizar.setAttribute("aria-expanded", String(abierto));
     raiz.toggleAttribute("bookos-personalizando", abierto);
+    if (abierto) {
+      if (panelInicio.hidden) {
+        panelInicio.hidden = false;
+        panelInicio.getBoundingClientRect();
+      }
+      panelInicio.setAttribute("data-abierto", "");
+      return;
+    }
+    panelInicio.removeAttribute("data-abierto");
+    if (devolverFoco && panelInicio.contains(document.activeElement)) botonPersonalizar.focus();
+    if (reducidoInicio.matches || panelInicio.hidden) {
+      panelInicio.hidden = true;
+      return;
+    }
+    const ocultarPanel = () => {
+      clearTimeout(panelTimeout);
+      if (!panelInicio.hasAttribute("data-abierto")) panelInicio.hidden = true;
+    };
+    panelInicio.addEventListener(
+      "transitionend",
+      ev => {
+        if (ev.target === panelInicio && ev.propertyName === "opacity") ocultarPanel();
+      },
+      { once: true }
+    );
+    panelTimeout = setTimeout(ocultarPanel, 180);
   };
-  inicio.querySelector(".bookos-personalizar").addEventListener("click", () => mostrarPanel(panelInicio.hidden));
+  botonPersonalizar.addEventListener("click", () => mostrarPanel(!panelInicio.hasAttribute("data-abierto")));
   inicio.addEventListener("click", ev => {
-    if (!panelInicio.hidden && !ev.target.closest(".bookos-panel-inicio, .bookos-personalizar")) mostrarPanel(false);
+    if (panelInicio.hasAttribute("data-abierto") && !ev.target.closest(".bookos-panel-inicio, .bookos-personalizar")) {
+      mostrarPanel(false);
+    }
+  });
+  window.addEventListener("keydown", ev => {
+    if (ev.key === "Escape" && panelInicio.hasAttribute("data-abierto")) {
+      ev.preventDefault();
+      mostrarPanel(false, { devolverFoco: true });
+    }
   });
   for (const i of inicio.querySelectorAll(".bookos-interruptor")) {
     i.addEventListener("change", () => Services.prefs.setBoolPref(i.dataset.pref, i.checked));
@@ -619,6 +895,19 @@
   window.addEventListener("unload", () => Services.prefs.removeObserver("bookos.inicio.", alCambiarPref));
   // El fondo del escritorio depende del tema claro u oscuro.
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", pintarFondoInicio);
+  // La marca dura lo que el fundido: dejar las transiciones de color puestas
+  // siempre retrasaría cada cambio de paleta y de hover. Va con
+  // look-and-feel-changed y no con el change de matchMedia porque este
+  // llega con los colores nuevos ya calculados y no habría nada que fundir;
+  // el aviso del sistema llega antes del recálculo (medido: fondo aún viejo).
+  let timerTema = 0;
+  const marcarCambioTema = () => {
+    document.documentElement.setAttribute("bookos-cambiando-tema", "");
+    clearTimeout(timerTema);
+    timerTema = setTimeout(() => document.documentElement.removeAttribute("bookos-cambiando-tema"), 400);
+  };
+  Services.obs.addObserver(marcarCambioTema, "look-and-feel-changed");
+  window.addEventListener("unload", () => Services.obs.removeObserver(marcarCambioTema, "look-and-feel-changed"));
   aplicarPrefsInicio();
   pintarFondoInicio();
 
@@ -646,7 +935,17 @@
     );
   };
   gBrowser.addProgressListener({
-    onLocationChange: marcarNueva,
+    onLocationChange(webProgress) {
+      const eraNueva = raiz.hasAttribute("bookos-nueva");
+      marcarNueva();
+      // Al pulsar Enter Firefox enfoca la página, pero en la pestaña nueva
+      // el contenido está oculto (visibility: hidden) y ese focus() no hace
+      // nada: el cursor se quedaba en la barra con la web ya cargada. Se
+      // repite ahora que la página está a la vista.
+      if (eraNueva && !raiz.hasAttribute("bookos-nueva") && webProgress?.isTopLevel && gURLBar.focused) {
+        gBrowser.selectedBrowser.focus();
+      }
+    },
     QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
   });
   gBrowser.tabContainer.addEventListener("TabSelect", marcarNueva);
@@ -687,9 +986,40 @@
   // el shadow DOM de sidebar-main y no expone part, así que bookos.css no
   // llega a él.
   const hojaLateral = new CSSStyleSheet();
-  hojaLateral.replaceSync("#sidebar-tools-and-extensions-splitter { background-color: var(--div); }");
+  hojaLateral.replaceSync(`
+    #sidebar-tools-and-extensions-splitter { background-color: var(--div); }
+    moz-button {
+      --button-border-radius: 10px;
+      --button-background-color-ghost-hover: var(--hov);
+      --button-background-color-ghost-active: var(--act);
+      --button-background-color-ghost-selected: color-mix(in srgb, var(--blue) 14%, transparent);
+      --focus-outline-color: var(--blue);
+      --toolbarbutton-icon-fill: var(--tx2);
+    }
+    moz-button[checked] { --toolbarbutton-icon-fill: var(--blue); }
+  `);
   const lateral = document.querySelector("sidebar-main").shadowRoot;
   lateral.adoptedStyleSheets = [...lateral.adoptedStyleSheets, hojaLateral];
+
+  // Ocultar en «Personalizar barra lateral» opciones sin función en BookOS
+  // (pestañas sincronizadas sin cuenta y apertura desde el lanzador oculto).
+  const barraLateralBrowser = document.getElementById("sidebar");
+  barraLateralBrowser?.addEventListener(
+    "load",
+    () => {
+      const doc = barraLateralBrowser.contentDocument;
+      if (!doc || doc.location?.href !== "chrome://browser/content/sidebar/sidebar-customize.html") return;
+      const cust = doc.querySelector("sidebar-customize");
+      if (!cust?.shadowRoot) return;
+      const hoja = new doc.defaultView.CSSStyleSheet();
+      hoja.replaceSync(`
+        #viewTabsSidebar,
+        moz-fieldset:has(#open-tools-from-sidebar) { display: none !important; }
+      `);
+      cust.shadowRoot.adoptedStyleSheets = [...cust.shadowRoot.adoptedStyleSheets, hoja];
+    },
+    true
+  );
 
   // Al volver de pestañas verticales a horizontales, Firefox deja
   // sidebar.visibility en «hide-on-close» (browser-sidebar.js normaliza así
@@ -708,33 +1038,286 @@
   window.addEventListener("unload", () => Services.prefs.removeObserver("sidebar.visibility", sinLanzador));
   sinLanzador();
 
-  // ── Barra que se esconde al bajar ─────────────────────────────────────────
+  // ── Barra que se esconde al bajar y barra de progreso ────────────────────
   // Al bajar se va y la web empieza bajo las pestañas; al subir, en
   // cualquier punto, vuelve a su franja. Nunca tapa la página.
   // BookosScrollChild avisa del estado y lo deja en el <browser>; cada
   // pestaña conserva el suyo.
-  window.bookosAplicarBarra = () =>
-    raiz.setAttribute("bookos-barra", gBrowser.selectedBrowser.bookosBarra ?? "visible");
-  gBrowser.tabContainer.addEventListener("TabSelect", bookosAplicarBarra);
-  bookosAplicarBarra();
+  const cajaHerramientas = document.getElementById("navigator-toolbox");
+  const navBar = document.getElementById("nav-bar");
+  const bordeBarra = el("div", { id: "bookos-borde-barra", "aria-hidden": "true" });
+  const progresoEl = el("div", { id: "bookos-progreso", "aria-hidden": "true" });
+  cajaHerramientas.append(bordeBarra, progresoEl);
 
+  let ocultarZoom = () => {};
+  let sinTransicionRaf = 0;
+  const popupsBarra = new Set();
+  let barraAsomada = false;
+  let timerAsomar = 0;
+  let timerRetirar = 0;
+  const actualizarBarraFija = () =>
+    raiz.toggleAttribute("bookos-barra-fija", popupsBarra.size > 0 || barraAsomada);
+
+  bordeBarra.addEventListener("mouseenter", () => {
+    clearTimeout(timerRetirar);
+    clearTimeout(timerAsomar);
+    timerAsomar = setTimeout(() => {
+      barraAsomada = true;
+      actualizarBarraFija();
+    }, 140);
+  });
+  bordeBarra.addEventListener("mouseleave", () => clearTimeout(timerAsomar));
+  navBar.addEventListener("mouseenter", () => clearTimeout(timerRetirar));
+  navBar.addEventListener("mouseleave", () => {
+    clearTimeout(timerAsomar);
+    if (!barraAsomada) return;
+    clearTimeout(timerRetirar);
+    timerRetirar = setTimeout(() => {
+      barraAsomada = false;
+      actualizarBarraFija();
+    }, 250);
+  });
+  document.addEventListener("popupshown", ev => {
+    const ancla = ev.target.anchorNode || ev.target.triggerNode;
+    if (!ancla?.closest?.("#nav-bar")) return;
+    popupsBarra.add(ev.target);
+    actualizarBarraFija();
+  });
+  document.addEventListener("popuphidden", ev => {
+    if (!popupsBarra.delete(ev.target)) return;
+    actualizarBarraFija();
+  });
+
+  let barraP = 0;
+  let barraV = 0;
+  let barraDestino = 0;
+  let barraFaseDestino = "visible";
+  let barraRespuesta = 0.09;
+  let barraRaf = 0;
+  let barraUltimoTick = 0;
+  const reducidoBarra = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  const pintarBarraP = () => raiz.style.setProperty("--bookos-barra-p", barraP.toFixed(4));
+  const asentarBarra = () => {
+    barraP = barraDestino;
+    barraV = 0;
+    pintarBarraP();
+    raiz.setAttribute("bookos-barra", barraFaseDestino);
+    raiz.removeAttribute("bookos-barra-dinamica");
+    if (barraFaseDestino === "visible") {
+      clearTimeout(timerAsomar);
+      clearTimeout(timerRetirar);
+      barraAsomada = false;
+      actualizarBarraFija();
+      ocultarZoom();
+    }
+  };
+  const tickBarra = ahora => {
+    const dt = Math.min((ahora - barraUltimoTick) / 1000, 0.032);
+    barraUltimoTick = ahora;
+    const w = (2 * Math.PI) / barraRespuesta;
+    const d = barraP - barraDestino;
+    const a = barraV + w * d;
+    const e = Math.exp(-w * dt);
+    barraP = Math.max(0, Math.min(1, barraDestino + (d + a * dt) * e));
+    barraV = (barraV - w * a * dt) * e;
+    pintarBarraP();
+    if (barraFaseDestino === "visible" && barraP <= 0.005 && raiz.getAttribute("bookos-barra") !== "visible") {
+      raiz.setAttribute("bookos-barra", "visible");
+    }
+    if (Math.abs(barraP - barraDestino) < 0.002 && Math.abs(barraV) < 0.01) {
+      barraRaf = 0;
+      asentarBarra();
+      return;
+    }
+    barraRaf = requestAnimationFrame(tickBarra);
+  };
+
+  window.bookosScrollBarra = ({ fase, progreso, inmediato = false }) => {
+    if (reducidoBarra.matches && fase === "moviendo") return;
+    barraFaseDestino = fase;
+    barraDestino = progreso;
+    if (inmediato || reducidoBarra.matches) {
+      cancelAnimationFrame(barraRaf);
+      barraRaf = 0;
+      if (inmediato) {
+        cancelAnimationFrame(sinTransicionRaf);
+        raiz.setAttribute("bookos-sin-transicion-barra", "");
+      }
+      asentarBarra();
+      if (inmediato) {
+        sinTransicionRaf = requestAnimationFrame(() => raiz.removeAttribute("bookos-sin-transicion-barra"));
+      }
+      return;
+    }
+    // Periodo del muelle en segundos. Siguiendo al scroll, 0.18 suaviza los
+    // saltos de cada muesca de rueda sin despegarse del gesto; al asentarse,
+    // 0.34 deja ver cómo termina de irse o de volver.
+    barraRespuesta = fase === "moviendo" ? 0.18 : 0.34;
+    if (fase === "visible" && barraP > 0.02) {
+      raiz.setAttribute("bookos-barra", "moviendo");
+      raiz.setAttribute("bookos-barra-dinamica", "");
+    } else if (fase === "oculta" && barraP < 0.98) {
+      raiz.setAttribute("bookos-barra", "moviendo");
+      raiz.setAttribute("bookos-barra-dinamica", "");
+    } else if (fase === "moviendo") {
+      raiz.setAttribute("bookos-barra", "moviendo");
+      raiz.setAttribute("bookos-barra-dinamica", "");
+    } else {
+      raiz.setAttribute("bookos-barra", fase);
+      raiz.setAttribute("bookos-barra-dinamica", "");
+    }
+    if (!barraRaf) {
+      barraUltimoTick = performance.now();
+      barraRaf = requestAnimationFrame(tickBarra);
+    }
+  };
+
+  window.bookosAplicarBarra = (inmediato = false) => {
+    const fase = gBrowser.selectedBrowser.bookosBarra ?? "visible";
+    const progreso = gBrowser.selectedBrowser.bookosBarraProgreso ?? (fase === "oculta" ? 1 : 0);
+    window.bookosScrollBarra({ fase, progreso, inmediato });
+  };
+  gBrowser.tabContainer.addEventListener("TabSelect", () => bookosAplicarBarra(true));
+  bookosAplicarBarra(true);
+
+  // Un bucle por fotograma y no saltos con transición CSS: con un salto cada
+  // 200 ms y 220 ms de transición la barra avanzaba a escalones. «objetivo»
+  // es el progreso real o un goteo que se frena al acercarse a GOTEO_MAX
+  // (nunca se para del todo, como la carga que no sabe cuánto falta);
+  // «mostrado» lo persigue con un amortiguado exponencial.
+  const GOTEO_MAX = 0.9;
+  let progresoReal = 0;
+  let goteo = 0;
+  let mostrado = 0;
+  let progresoCargando = false;
+  let progresoRaf = 0;
+  let progresoTick = 0;
+  let timerResetProgreso = 0;
+  const pintarProgreso = () => progresoEl.style.setProperty("--bookos-progreso", mostrado.toFixed(4));
+  const pasoProgreso = ahora => {
+    const dt = Math.min((ahora - progresoTick) / 1000, 0.05);
+    progresoTick = ahora;
+    if (progresoCargando) goteo += (GOTEO_MAX - goteo) * (1 - Math.exp(-dt * 0.7));
+    const objetivo = progresoCargando ? Math.max(progresoReal, goteo) : 1;
+    // Al terminar corre más (12/s frente a 7/s): el final no debe hacerse esperar.
+    mostrado += (objetivo - mostrado) * (1 - Math.exp(-dt * (progresoCargando ? 7 : 12)));
+    pintarProgreso();
+    if (!progresoCargando && mostrado > 0.995) {
+      progresoRaf = 0;
+      mostrado = 1;
+      pintarProgreso();
+      progresoEl.removeAttribute("data-activo");
+      // Se vuelve a 0 cuando ya se ha desvanecido (opacity, 150ms en CSS).
+      timerResetProgreso = setTimeout(() => {
+        mostrado = 0;
+        pintarProgreso();
+      }, 200);
+      return;
+    }
+    progresoRaf = requestAnimationFrame(pasoProgreso);
+  };
+  const arrancarBucleProgreso = () => {
+    if (progresoRaf) return;
+    progresoTick = performance.now();
+    progresoRaf = requestAnimationFrame(pasoProgreso);
+  };
+  const empezarProgreso = desde => {
+    clearTimeout(timerResetProgreso);
+    progresoCargando = true;
+    progresoReal = 0;
+    goteo = mostrado = desde;
+    pintarProgreso();
+    progresoEl.setAttribute("data-activo", "");
+    arrancarBucleProgreso();
+  };
+  const terminarProgreso = () => {
+    if (!progresoEl.hasAttribute("data-activo")) return;
+    progresoCargando = false;
+    arrancarBucleProgreso();
+  };
+  const pararProgreso = () => {
+    cancelAnimationFrame(progresoRaf);
+    progresoRaf = 0;
+    clearTimeout(timerResetProgreso);
+    progresoCargando = false;
+    mostrado = 0;
+    pintarProgreso();
+    progresoEl.removeAttribute("data-activo");
+  };
+  const sincronizarProgreso = () => {
+    if (gBrowser.selectedBrowser.webProgress?.isLoadingDocument) empezarProgreso(0.35);
+    else pararProgreso();
+  };
+  gBrowser.tabContainer.addEventListener("TabSelect", sincronizarProgreso);
+  gBrowser.addProgressListener({
+    onStateChange(webProgress, _req, flags) {
+      if (!webProgress.isTopLevel) return;
+      const { STATE_START, STATE_STOP, STATE_IS_NETWORK } = Ci.nsIWebProgressListener;
+      if ((flags & STATE_START) && (flags & STATE_IS_NETWORK)) {
+        empezarProgreso(0.08);
+      } else if ((flags & STATE_STOP) && (flags & STATE_IS_NETWORK)) {
+        terminarProgreso();
+      }
+    },
+    onProgressChange(webProgress, _req, _curSelf, _maxSelf, curTotal, maxTotal) {
+      // Con pestañas remotas BrowserParent lo entrega sin webProgress: es el
+      // progreso total del navegador, que ya es el de nivel superior.
+      if (webProgress?.isTopLevel === false || maxTotal <= 0) return;
+      progresoReal = Math.max(progresoReal, Math.min(0.95, curTotal / maxTotal));
+    },
+    onLocationChange(webProgress, _req, location) {
+      if (!webProgress.isTopLevel || !location) return;
+      const browser = gBrowser.selectedBrowser;
+      const ruta = location.spec.split("#")[0];
+      if (browser._bookosRuta !== undefined && browser._bookosRuta !== ruta) {
+        browser.bookosBarra = "visible";
+        browser.bookosBarraProgreso = 0;
+        window.bookosScrollBarra({ fase: "visible", progreso: 0, inmediato: false });
+        try {
+          browser.browsingContext?.currentWindowGlobal?.getActor("BookosScroll")?.sendAsyncMessage("reiniciar");
+        } catch {}
+      }
+      browser._bookosRuta = ruta;
+    },
+    QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+  });
 
   // Firefox 158 crea una vista dividida con Alt+clic en una pestaña. Alt sigue
   // pulsado al volver con Alt+Tab y la ventana se partía sin pedirlo. Con Alt
   // la pestaña solo se selecciona; dividir queda en el menú contextual.
+  // Además, pulsar la pestaña ya activa revela la barra si estaba oculta.
+  let pestanaYaActiva = null;
+  gBrowser.tabContainer.addEventListener("mousedown", ev => {
+    const pestana = ev.target.closest?.("tab.tabbrowser-tab");
+    pestanaYaActiva =
+      ev.button === 0 && !ev.altKey && pestana?.selected && !ev.target.closest(".tab-close-button")
+        ? pestana
+        : null;
+  }, true);
   gBrowser.tabContainer.addEventListener("click", ev => {
-    if (ev.button !== 0 || !ev.altKey) return;
-    const pestaña = ev.target.closest?.("tab.tabbrowser-tab");
-    if (!pestaña || ev.target.closest(".tab-close-button")) return;
-    ev.stopPropagation();
-    gBrowser.selectedTab = pestaña;
+    const pestana = ev.target.closest?.("tab.tabbrowser-tab");
+    if (ev.button !== 0) return;
+    if (ev.altKey) {
+      if (!pestana || ev.target.closest(".tab-close-button")) return;
+      ev.stopPropagation();
+      gBrowser.selectedTab = pestana;
+      return;
+    }
+    if (pestana && pestanaYaActiva === pestana && pestana.selected && ev.detail === 1 &&
+        !ev.target.closest(".tab-close-button") && raiz.getAttribute("bookos-barra") === "oculta") {
+      gBrowser.selectedBrowser.bookosBarra = "visible";
+      gBrowser.selectedBrowser.bookosBarraProgreso = 0;
+      window.bookosScrollBarra({ fase: "visible", progreso: 0, inmediato: false });
+    }
+    pestanaYaActiva = null;
   }, true);
 
   // ── Aviso de zoom con la barra oculta ────────────────────────────────────
   // Con la barra oculta, Ctrl+/Ctrl- no dejaban ver el porcentaje ni cómo
   // restablecerlo. Hacer asomar la barra entera era un parpadeo de toda la
   // fila; basta una cápsula arriba de la página con el valor y los controles.
-  // Se queda mientras el puntero está encima.
+  // Se queda mientras el puntero o el foco están encima.
   {
     const valor = el("span", { class: "bookos-zoom-valor" });
     const boton = (accion, etiqueta, contenido) => {
@@ -753,8 +1336,12 @@
       boton("ampliar", t("Ampliar", "Zoom in"), icono()), restablecer);
     document.getElementById("browser").append(aviso);
     let espera = 0;
+    ocultarZoom = () => {
+      clearTimeout(espera);
+      aviso.removeAttribute("data-visible");
+    };
     const retirar = () => {
-      if (aviso.matches(":hover")) {
+      if (aviso.matches(":hover, :focus-within")) {
         espera = setTimeout(retirar, 800);
         return;
       }
@@ -764,7 +1351,7 @@
       if (ev.propertyName === "opacity" && !aviso.hasAttribute("data-visible")) aviso.hidden = true;
     });
     window.addEventListener("FullZoomChange", () => {
-      if (raiz.getAttribute("bookos-barra") !== "oculta") return;
+      if (raiz.getAttribute("bookos-barra") !== "oculta" || raiz.hasAttribute("bookos-barra-fija")) return;
       const caja = gBrowser.selectedBrowser.getBoundingClientRect();
       aviso.style.left = `${caja.left + caja.width / 2}px`;
       aviso.style.top = `${caja.top + 12}px`;
@@ -781,38 +1368,51 @@
       clearTimeout(espera);
       espera = setTimeout(retirar, 2500);
     });
-    gBrowser.tabContainer.addEventListener("TabSelect", () => {
-      clearTimeout(espera);
-      aviso.removeAttribute("data-visible");
-    });
+    gBrowser.tabContainer.addEventListener("TabSelect", ocultarZoom);
   }
 
   // ── Arrastrar desde el borde superior para recargar ──────────────────────
   {
+    const SVG = "http://www.w3.org/2000/svg";
+    const svgEl = (etiqueta, atributos = {}, ...hijos) => {
+      const nodo = document.createElementNS(SVG, etiqueta);
+      for (const [k, v] of Object.entries(atributos)) nodo.setAttribute(k, v);
+      nodo.append(...hijos);
+      return nodo;
+    };
     const texto = el("span", { class: "bookos-recarga-texto" });
+    const anuncio = el("span", { class: "bookos-sr-only", role: "status", "aria-live": "polite" });
+    const aro = svgEl(
+      "svg",
+      { class: "bookos-recarga-aro", viewBox: "0 0 28 28", "aria-hidden": "true" },
+      svgEl("circle", { class: "bookos-recarga-pista", cx: "14", cy: "14", r: "12.5", pathLength: "100" }),
+      svgEl("circle", { class: "bookos-recarga-anillo", cx: "14", cy: "14", r: "12.5", pathLength: "100" })
+    );
     const icono = document.createXULElement("image");
     icono.classList.add("bookos-recarga-icono");
     const indicador = el("div", { class: "bookos-recarga-indicador" },
-      el("span", { class: "bookos-recarga-simbolo", "aria-hidden": "true" }, icono), texto);
-    const capa = el("div", { id: "bookos-recarga", hidden: "", role: "status", "aria-live": "polite" }, indicador);
+      el("span", { class: "bookos-recarga-simbolo", "aria-hidden": "true" }, aro, icono), texto);
+    const capa = el("div", { id: "bookos-recarga", hidden: "" }, indicador, anuncio);
     document.getElementById("browser").append(capa);
     const reducido = window.matchMedia("(prefers-reduced-motion: reduce)");
     let actor = null;
+    let cajaCache = null;
+    let ultimoTexto = "";
     let estado = "reposo";
     let posicion = -56;
     let velocidad = 0;
     let destino = -56;
     let agarre = -56;
-    let fotograma = 0;
-    let ultimo = 0;
     let comprobacion = 0;
     let bloqueadoHasta = 0;
     // Forma: 0 es la bolita (solo el icono), 1 la cápsula con el texto.
     let forma = 0;
     let vForma = 0;
     let formaDestino = 0;
-    let fotogramaForma = 0;
-    let ultimoForma = 0;
+    let animandoPos = false;
+    let animandoForma = false;
+    let fotograma = 0;
+    let ultimoTick = 0;
 
     const pintar = () => {
       capa.style.setProperty("--recarga-y", `${reducido.matches ? 12 : posicion}px`);
@@ -826,62 +1426,71 @@
       capa.style.setProperty("--recarga-sx", 1 + estiramiento * 0.4);
       capa.style.setProperty("--recarga-sy", 1 - estiramiento);
     };
-    const animarForma = ahora => {
-      // Muelle subamortiguado (ζ 0,5, periodo 0,6 s): rebasa un poco la
-      // cápsula y vuelve, como una gota que se asienta. Pasos de 4 ms porque
-      // Euler semiimplícito con fotogramas de 32 ms se vuelve inestable.
-      let dt = Math.min((ahora - ultimoForma) / 1000, 0.032);
-      ultimoForma = ahora;
-      const w = 2 * Math.PI / 0.6;
-      for (; dt > 0; dt -= 0.004) {
-        const h = Math.min(dt, 0.004);
-        vForma += (-w * w * (forma - formaDestino) - 2 * 0.5 * w * vForma) * h;
-        forma += vForma * h;
-      }
-      const terminado = Math.abs(forma - formaDestino) < 0.002 && Math.abs(vForma) < 0.01;
-      if (terminado) {
-        forma = formaDestino;
-        vForma = 0;
-      }
+    const asentarReposo = () => {
+      capa.hidden = true;
+      capa.removeAttribute("data-girando");
+      anuncio.textContent = "";
+      estado = "reposo";
+      animandoForma = false;
+      forma = formaDestino = vForma = 0;
       pintarForma();
-      fotogramaForma = terminado ? 0 : requestAnimationFrame(animarForma);
+    };
+    const tick = ahora => {
+      const dt = Math.min((ahora - ultimoTick) / 1000, 0.032);
+      ultimoTick = ahora;
+      if (animandoPos) {
+        // Muelle crítico de respuesta 0,26 s: conserva posición y velocidad al interrumpir.
+        const w = 2 * Math.PI / 0.26;
+        const d = posicion - destino;
+        const a = velocidad + w * d;
+        const e = Math.exp(-w * dt);
+        posicion = destino + (d + a * dt) * e;
+        velocidad = (velocidad - w * a * dt) * e;
+        if (Math.abs(posicion - destino) < 0.1 && Math.abs(velocidad) < 0.5) {
+          posicion = destino;
+          velocidad = 0;
+          animandoPos = false;
+        }
+        pintar();
+      }
+      if (animandoForma) {
+        // Muelle amortiguado (ζ 0,72, periodo 0,32 s) en pasos ≤ 4 ms.
+        const w = 2 * Math.PI / 0.32;
+        for (let resto = dt; resto > 0; resto -= 0.004) {
+          const h = Math.min(resto, 0.004);
+          vForma += (-w * w * (forma - formaDestino) - 2 * 0.72 * w * vForma) * h;
+          forma += vForma * h;
+        }
+        if (Math.abs(forma - formaDestino) < 0.002 && Math.abs(vForma) < 0.01) {
+          forma = formaDestino;
+          vForma = 0;
+          animandoForma = false;
+        }
+        pintarForma();
+      }
+      if (!animandoPos && estado === "volviendo") {
+        fotograma = 0;
+        asentarReposo();
+        return;
+      }
+      fotograma = animandoPos || animandoForma ? requestAnimationFrame(tick) : 0;
+    };
+    const arrancarBucle = () => {
+      if (!fotograma) {
+        ultimoTick = performance.now();
+        fotograma = requestAnimationFrame(tick);
+      }
     };
     const moldear = f => {
       formaDestino = f;
       if (reducido.matches) {
-        cancelAnimationFrame(fotogramaForma);
-        fotogramaForma = 0;
+        animandoForma = false;
         forma = f;
         vForma = 0;
         pintarForma();
-      } else if (!fotogramaForma) {
-        ultimoForma = performance.now();
-        fotogramaForma = requestAnimationFrame(animarForma);
-      }
-    };
-    const animar = ahora => {
-      // Muelle crítico de respuesta 0,36 s (antes M_RAPIDO, 0,21 s: se pedía
-      // más pausado). La solución analítica conserva posición y velocidad
-      // al interrumpir el retorno.
-      const dt = Math.min((ahora - ultimo) / 1000, 0.032);
-      ultimo = ahora;
-      const w = 2 * Math.PI / 0.36;
-      const d = posicion - destino;
-      const a = velocidad + w * d;
-      const e = Math.exp(-w * dt);
-      posicion = destino + (d + a * dt) * e;
-      velocidad = (velocidad - w * a * dt) * e;
-      const terminado = Math.abs(posicion - destino) < 0.1 && Math.abs(velocidad) < 0.5;
-      if (terminado) posicion = destino;
-      pintar();
-      fotograma = terminado ? 0 : requestAnimationFrame(animar);
-      if (terminado && estado === "volviendo") {
-        capa.hidden = true;
-        estado = "reposo";
-        cancelAnimationFrame(fotogramaForma);
-        fotogramaForma = 0;
-        forma = formaDestino = vForma = 0;
-        pintarForma();
+      } else {
+        animandoForma = true;
+        arrancarBucle();
       }
     };
     const llevar = y => {
@@ -889,25 +1498,25 @@
       if (reducido.matches) {
         cancelAnimationFrame(fotograma);
         fotograma = 0;
+        animandoPos = false;
         posicion = destino;
+        velocidad = 0;
         pintar();
-        if (estado === "volviendo") {
-          capa.hidden = true;
-          estado = "reposo";
-          forma = formaDestino = vForma = 0;
-          pintarForma();
-        }
-      } else if (!fotograma) {
-        ultimo = performance.now();
-        fotograma = requestAnimationFrame(animar);
+        if (estado === "volviendo") asentarReposo();
+      } else {
+        animandoPos = true;
+        arrancarBucle();
       }
     };
     const ocultar = () => {
       clearTimeout(comprobacion);
       actor = null;
+      cajaCache = null;
       if (estado === "reposo") return;
+      const veniaCargando = estado === "cargando";
       estado = "volviendo";
       capa.dataset.estado = estado;
+      capa.toggleAttribute("data-girando", veniaCargando);
       capa.setAttribute("aria-hidden", "true");
       moldear(0);
       llevar(-56);
@@ -917,27 +1526,46 @@
       ocultar();
     };
     reducido.addEventListener("change", () => {
+      if (reducido.matches) {
+        cancelAnimationFrame(fotograma);
+        fotograma = 0;
+        animandoPos = animandoForma = false;
+        posicion = destino;
+        forma = formaDestino;
+        velocidad = vForma = 0;
+      }
       pintar();
-      if (fotograma) llevar(destino);
+      pintarForma();
+      if (estado === "volviendo" && reducido.matches) asentarReposo();
     });
     window.bookosRecarga = {
       actualizar(origen, { progreso, recorrido, alto }) {
-        if (estado === "cargando" || performance.now() < bloqueadoHasta) return;
-        if (actor !== origen) {
+        if (estado === "cargando" || performance.now() < bloqueadoHasta ||
+            gBrowser.selectedBrowser.webProgress?.isLoadingDocument) return;
+        const browser = gBrowser.selectedBrowser;
+        if (actor !== origen || !cajaCache) {
           actor = origen;
           agarre = posicion;
+          cajaCache = browser.getBoundingClientRect();
+          capa.style.left = `${cajaCache.left}px`;
+          capa.style.width = `${cajaCache.width}px`;
         }
-        const browser = gBrowser.selectedBrowser;
-        const caja = browser.getBoundingClientRect();
-        capa.style.left = `${caja.left}px`;
-        capa.style.top = `${caja.bottom - alto * browser.fullZoom}px`;
-        capa.style.width = `${caja.width}px`;
+        capa.style.top = `${cajaCache.bottom - alto * browser.fullZoom}px`;
         capa.hidden = false;
         capa.removeAttribute("aria-hidden");
         const siguiente = progreso >= 1 ? "preparado" : "arrastrando";
         // Solo la cápsula lleva texto: al deshacer, mientras se recoge, debe
         // seguir diciendo lo que habría pasado, no cambiar a otro mensaje.
-        if (siguiente === "preparado") texto.textContent = t("Suelta para recargar", "Release to reload");
+        if (siguiente === "preparado") {
+          const etiqueta = t("Suelta para recargar", "Release to reload");
+          if (ultimoTexto !== etiqueta) {
+            ultimoTexto = etiqueta;
+            texto.textContent = etiqueta;
+            const extra = Math.max(88, Math.ceil(texto.scrollWidth) + 16);
+            capa.style.setProperty("--recarga-extra", `${extra}px`);
+          }
+          if (estado !== "preparado") anuncio.textContent = etiqueta;
+        }
         estado = siguiente;
         capa.dataset.estado = estado;
         capa.style.setProperty("--recarga-progreso", progreso);
@@ -961,8 +1589,8 @@
         // su cola de inercia debe sobrevivir también en la ventana.
         bloqueadoHasta = performance.now() + 800;
         capa.dataset.estado = estado;
-        texto.textContent = t("Recargando…", "Reloading…");
-        // Se recoge otra vez en bolita: mientras carga solo importa el giro.
+        anuncio.textContent = t("Recargando…", "Reloading…");
+        // Se recoge otra vez en bolita sin cambiar el texto visible para no parpadear.
         moldear(0);
         llevar(12);
         BrowserCommands.reload();
@@ -988,7 +1616,10 @@
     });
     gBrowser.tabContainer.addEventListener("TabSelect", cancelar);
     window.addEventListener("blur", cancelar);
-    window.addEventListener("resize", cancelar);
+    window.addEventListener("resize", () => {
+      cajaCache = null;
+      cancelar();
+    });
     window.addEventListener("keydown", ev => { if (ev.key === "Escape") cancelar(); });
   }
 
@@ -1045,7 +1676,22 @@
     bc.prefersColorSchemeOverride = esquema;
     const estilo = getComputedStyle(raiz);
     const valores = new Map(
-      ["bg", "card", "tx", "tx2", "brd", "blue", "hov", "act", "on-accent"].map(n => [
+      [
+        "bg",
+        "card",
+        "sbg",
+        "tx",
+        "tx2",
+        "div",
+        "brd",
+        "hov",
+        "act",
+        "blue",
+        "toff",
+        "accent-container",
+        "on-accent",
+        "on-accent-container",
+      ].map(n => [
         n,
         estilo.getPropertyValue(`--${n}`).trim(),
       ])
@@ -1114,6 +1760,77 @@
         #helpButton, #support-firefox {
           display: none !important;
         }
+      }`
+    );
+
+    // Paneles laterales (Marcadores, Historial, Contraseñas, Personalizar barra
+    // lateral, Pestañas abiertas): heredan tokens del sistema de diseño de
+    // Firefox y el árbol XUL de Marcadores toma la paleta dinámica y radios HIG.
+    registrarHoja(
+      "bookos.hojaBarraLateral",
+      sss.USER_SHEET,
+      `@-moz-document url-prefix("chrome://browser/content/sidebar/"),
+                      url-prefix("chrome://browser/content/places/bookmarksSidebar.xhtml"),
+                      url-prefix("chrome://browser/content/places/historySidebar.xhtml"),
+                      url-prefix("chrome://global/content/megalist/") {
+        ${porEsquema(t => `:root {
+          --background-color-canvas: ${t("bg")} !important;
+          --sidebar-background-color: ${t("bg")} !important;
+          --background-color-box: ${t("card")} !important;
+          --card-background-color: ${t("card")} !important;
+          --sidebar-box-background: ${t("card")} !important;
+          --border-color: ${t("brd")} !important;
+          --border-color-deemphasized: ${t("div")} !important;
+          --panel-separator-color: ${t("div")} !important;
+          --card-border-color: ${t("brd")} !important;
+          --sidebar-box-border-color: ${t("brd")} !important;
+          --sidebar-box-border: 1px solid ${t("brd")} !important;
+          --border-radius-medium: 12px !important;
+          --border-radius-large: 18px !important;
+          --card-border-radius: 18px !important;
+          --button-border-radius: 12px !important;
+          --input-border-radius: 14px !important;
+          --input-search-border-radius: 14px !important;
+          --input-background-color: ${t("sbg")} !important;
+          --input-text-color: ${t("tx")} !important;
+          --input-border: 1px solid transparent !important;
+          --input-min-height: 38px !important;
+          --text-color: ${t("tx")} !important;
+          --sidebar-text-color: ${t("tx")} !important;
+          --text-color-deemphasized: ${t("tx2")} !important;
+          --color-accent-primary: ${t("blue")} !important;
+          --color-accent-primary-hover: color-mix(in srgb, ${t("blue")}, ${t("tx")} 12%) !important;
+          --color-accent-primary-active: color-mix(in srgb, ${t("blue")}, ${t("tx")} 22%) !important;
+          --color-accent-primary-selected: ${t("blue")} !important;
+          --border-color-selected: ${t("blue")} !important;
+          --focus-outline-color: ${t("blue")} !important;
+          --link-color: ${t("blue")} !important;
+          --link-color-hover: color-mix(in srgb, ${t("blue")}, ${t("tx")} 12%) !important;
+          --link-color-active: color-mix(in srgb, ${t("blue")}, ${t("tx")} 22%) !important;
+          --button-background-color: ${t("hov")} !important;
+          --button-background-color-hover: ${t("act")} !important;
+          --button-background-color-active: color-mix(in srgb, ${t("act")}, ${t("tx")} 8%) !important;
+          --button-background-color-primary: ${t("blue")} !important;
+          --button-text-color-primary: ${t("on-accent") || "#fff"} !important;
+          background-color: ${t("bg")} !important;
+          color: ${t("tx")} !important;
+          accent-color: ${t("blue")} !important;
+          scrollbar-color: color-mix(in srgb, ${t("blue")} 55%, transparent) transparent !important;
+        }
+        #bookmarksPanel, #history-panel, .sidebar-placesTree {
+          background-color: ${t("bg")} !important;
+          color: ${t("tx")} !important;
+        }
+        #bookmarksPanel .sidebar-placesTreechildren::-moz-tree-row(selected),
+        #history-panel .sidebar-placesTreechildren::-moz-tree-row(selected) {
+          background-color: color-mix(in srgb, ${t("blue")} 14%, transparent) !important;
+        }
+        #bookmarksPanel .sidebar-placesTreechildren::-moz-tree-row(hover),
+        #history-panel .sidebar-placesTreechildren::-moz-tree-row(hover) {
+          background-color: ${t("hov")} !important;
+        }`)}
+        #sidebar-search-container { padding: 12px !important; }
+        moz-card, moz-fieldset { box-shadow: none !important; }
       }`
     );
   }
