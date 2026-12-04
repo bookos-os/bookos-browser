@@ -28,6 +28,9 @@ export class BookosRecargaChild extends JSWindowActorChild {
   #puedeEmpezar(ev) {
     const win = this.contentWindow;
     const doc = this.document;
+    // Sheets desplaza su cuadrícula sin mover la ventana: scrollY = 0 no
+    // demuestra que la hoja esté arriba y el tirón interceptaría su scroll.
+    if (win.location.hostname === "docs.google.com" && win.location.pathname.startsWith("/spreadsheets/")) return false;
     if (doc.fullscreenElement || ev.defaultPrevented) return false;
     for (const nodo of ev.composedPath()) {
       if (nodo.nodeType !== 1) continue;

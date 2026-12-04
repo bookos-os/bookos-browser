@@ -89,7 +89,7 @@
   font: menu;
 }
 
-/* ── Fila 1: título de la pestaña activa y botones de ventana ───────────── */
+/* ── Fila 1: zona de arrastre y botones de ventana ─────────────────────── */
 #toolbar-menubar {
   position: relative;
   z-index: 3;
@@ -103,21 +103,6 @@
   padding-top: 36px !important;
   padding-bottom: 8px !important;
   padding-inline: 8px !important;
-}
-#TabsToolbar::before {
-  content: attr(bookos-titulo);
-  position: absolute;
-  inset: 0 120px auto;
-  height: 36px;
-  line-height: 36px;
-  text-align: center;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--toolbox-text-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
 }
 #TabsToolbar .titlebar-spacer { display: none !important; }
 
@@ -172,17 +157,13 @@
   --toolbarbutton-inner-padding: 11px;
   margin: 0 !important;
 }
-/* Vista de pestañas y nueva pestaña son un solo grupo (diseño de Figma):
- * sin el relleno lateral del botón quedaba un hueco de 4px entre las dos
- * mitades (medido: 56..94 y 98..136). */
 #TabsToolbar-customization-target > :is(#alltabs-button, #bookos-pestanas, #new-tab-button) {
   padding-inline: 0 !important;
 }
-/* Cada botón suelto es una píldora --card; los vecinos se funden en un
- * grupo (vista de pestañas + nueva), como en el diseño. */
 #TabsToolbar-customization-target > .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
-  background: var(--card) !important;
-  box-shadow: var(--sombra-reposo);
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
   transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 #TabsToolbar-customization-target > .toolbarbutton-1:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
@@ -192,10 +173,7 @@
   background: color-mix(in srgb, var(--card), var(--tx) 10%) !important;
   transform: scale(.96);
 }
-#TabsToolbar-customization-target > #sidebar-button > .toolbarbutton-icon { border-radius: 12px !important; }
-#TabsToolbar-customization-target > #alltabs-button > .toolbarbutton-badge-stack,
-#TabsToolbar-customization-target > #bookos-pestanas > .toolbarbutton-icon { border-radius: 12px 0 0 12px !important; }
-#TabsToolbar-customization-target > #new-tab-button > .toolbarbutton-icon { border-radius: 0 12px 12px 0 !important; }
+#TabsToolbar-customization-target > #bookos-pestanas { margin-inline-end: 4px !important; }
 #sidebar-button { margin-inline-end: 8px !important; }
 #new-tab-button { margin-inline-end: 4px !important; }
 #tabbrowser-tabs { padding-inline-start: 0 !important; }
@@ -227,7 +205,7 @@
    * margen la píldora medía 46px y sobresalía 4px por arriba y por abajo. */
   margin-block: 4px !important;
   border-radius: 12px !important;
-  background: color-mix(in srgb, var(--toff), var(--tx) 8%) !important;
+  background: transparent !important;
   box-shadow: none !important;
   transition: background-color var(--dur-micro) var(--curva), box-shadow var(--dur-micro) var(--curva);
 }
@@ -236,11 +214,14 @@
 }
 .tab-background[selected] {
   background: var(--card) !important;
-  box-shadow: inset 0 -2px var(--blue), 0 0 0 1px color-mix(in srgb, var(--tx) 18%, transparent) !important;
+  box-shadow: none !important;
 }
 .tabbrowser-tab[selected] .tab-label { color: var(--tx); font-weight: 600; }
 .tab-content { padding-inline: 12px !important; }
 .tab-icon-image {
+  width: 16px !important;
+  height: 16px !important;
+  flex: none;
   object-fit: contain;
   filter: none !important;
   opacity: 1 !important;
@@ -248,6 +229,7 @@
 /* Firefox oculta el favicon genérico en horizontal; conservarlo evita que
  * los títulos cambien de alineación entre webs con y sin icono. */
 .tab-icon-image:not([busy]) { display: block !important; }
+.tab-icon-stack { margin-inline-end: 8px !important; }
 /* El contenedor de la etiqueta es una columna: stretch conserva el inicio
  * del título junto al favicon y permite recortar solo el final. */
 .tab-label {
@@ -265,7 +247,6 @@
 }
 .tabbrowser-tab[pending]:not([selected]) .tab-background {
   background: transparent !important;
-  border: 1px dashed color-mix(in srgb, var(--tx) 30%, transparent) !important;
 }
 .tabbrowser-tab[pending]:not([selected]):hover .tab-background {
   background: var(--hov) !important;
@@ -276,9 +257,17 @@
   filter: grayscale(1) brightness(.8) !important;
   opacity: .65 !important;
 }
+/* La cruz flota sobre el final del título en vez de reservarle 24px a cada
+ * pestaña: oculta, ese hueco cortaba los títulos antes de tiempo. */
+.tab-content { position: relative; }
 .tab-close-button {
+  position: absolute;
+  inset-inline-end: 6px;
   border-radius: 8px !important;
   transition: opacity var(--dur-micro) var(--curva), background-color var(--dur-micro) var(--curva);
+}
+.tabbrowser-tab:is(:hover, :focus-within):not([pinned]) .tab-label-container {
+  mask-image: linear-gradient(to left, transparent 28px, #000 44px) !important;
 }
 .tabbrowser-tab:not(:hover, :focus-within) .tab-close-button {
   opacity: 0;
@@ -391,10 +380,6 @@
     border-radius: 0 3px 3px 0;
     background: var(--blue);
   }
-  .tabbrowser-tab[pending]:not([selected]) .tab-background {
-    border: 1px dashed color-mix(in srgb, var(--tx) 22%, transparent) !important;
-    box-sizing: border-box !important;
-  }
   #tabbrowser-tabs[orient="vertical"][expanded] .tab-content {
     padding-inline: 12px !important;
     gap: 8px;
@@ -467,10 +452,6 @@
 :root[popup-window] :is(#TabsToolbar-customization-target, #PanelUI-button, #bookos-acciones, #bookos-pestanas-vertical) {
   display: none !important;
 }
-/* Sin las acciones, el título solo tiene que esquivar los botones de ventana
- * (102px): con los 220px de la ventana normal, en una de 520 «Example Domain»
- * se cortaba en «Example …». */
-:root[popup-window] #TabsToolbar::before { inset-inline: 120px !important; }
 :root[popup-window] #nav-bar > :is(.titlebar-buttonbox-container, .titlebar-spacer) { display: none !important; }
 
 /* ── Barra de navegación ────────────────────────────────────────────────── */
@@ -506,9 +487,9 @@
 #nav-bar .toolbarbutton-1 { margin: 0 !important; }
 #nav-bar .toolbarbutton-1:not(#back-button, #forward-button) { margin-inline-start: 6px !important; }
 #nav-bar .toolbarbutton-1:not(#back-button, #forward-button) > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
-  background: var(--card) !important;
+  background: transparent !important;
   border-radius: 12px !important;
-  box-shadow: var(--sombra-flotante);
+  box-shadow: none !important;
 }
 #nav-bar .toolbarbutton-1:not(#back-button, #forward-button, [disabled]):hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
   background: color-mix(in srgb, var(--card), var(--tx) 5%) !important;
@@ -524,24 +505,13 @@
   transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
 
-/* Atrás y adelante: un único grupo --card con un separador corto. */
+/* Los controles comparten posición, pero la dirección conserva el peso visual. */
+:is(#back-button, #forward-button) { padding-inline: 0 !important; }
 :is(#back-button, #forward-button) > .toolbarbutton-icon {
-  background: var(--card) !important;
-  box-shadow: var(--sombra-flotante);
+  background: transparent !important;
+  box-shadow: none !important;
 }
-#back-button > .toolbarbutton-icon { border-radius: 12px 0 0 12px !important; }
-#forward-button > .toolbarbutton-icon { border-radius: 0 12px 12px 0 !important; }
-#back-button { position: relative; }
-#back-button::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: 0;
-  top: 11px;
-  width: 2px;
-  height: 16px;
-  border-radius: 1px;
-  background: var(--div);
-}
+:is(#back-button, #forward-button) > .toolbarbutton-icon { border-radius: 8px !important; }
 #back-button { list-style-image: url("iconos/chevron-left.svg") !important; }
 #forward-button { list-style-image: url("iconos/chevron-right.svg") !important; }
 :is(#back-button, #forward-button):not([disabled]):hover > .toolbarbutton-icon {
@@ -596,6 +566,27 @@
   box-shadow: var(--sombra-popover) !important;
 }
 #urlbar-input { font-size: 14px !important; font-weight: 500; }
+#urlbar .urlbar-input-box { position: relative; }
+#bookos-dominio {
+  display: none;
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--tx);
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: none;
+}
+/* Solo cambia la presentación: el input mantiene la URL real para el editor,
+ * el portapapeles y las tecnologías de asistencia. */
+#urlbar[bookos-dominio][pageproxystate="valid"]:not([focused], [open], [searchmode], [persistsearchterms]) #bookos-dominio { display: block; }
+#urlbar[bookos-dominio][pageproxystate="valid"]:not([focused], [open], [searchmode], [persistsearchterms]) :is(#urlbar-input, #urlbar-scheme) { opacity: 0 !important; }
 
 /* El escudo: Firefox 156 ya lo pinta (#trust-icon, el del panel de
  * confianza) con la misma forma que el diseño; solo se tiñe de verde
@@ -607,11 +598,6 @@
 }
 /* Ajustes del sitio (el panel de identidad y permisos). Si la conexión no es
  * segura se deja el aviso de Firefox: eso no es un adorno que unificar. */
-/* En páginas seguras Firefox 156 esconde el icono entero (display: none). */
-#urlbar[pageproxystate="valid"] #identity-icon-box { display: flex !important; }
-#identity-box:not(.notSecure, .weakCipher, .mixedActiveContent, .certErrorPage) #identity-icon {
-  list-style-image: url("iconos/adjustments-horizontal.svg") !important;
-}
 #translations-button-icon { list-style-image: url("iconos/language.svg") !important; }
 /* :where para no ganar al verde del escudo, que también es .urlbar-icon. */
 :where(#urlbar) :where(.urlbar-icon, #identity-icon, #translations-button-icon),
@@ -643,21 +629,21 @@
   border-radius: 6px;
 }
 
-/* La estrella, fuera y en su propia píldora. */
+/* La estrella mantiene su anclaje nativo sin otra superficie junto al campo. */
 #star-button-box {
   margin-inline-start: 6px !important;
   align-self: center;
   width: var(--alto-control) !important;
   height: var(--alto-control) !important;
   border-radius: 12px !important;
-  background: linear-gradient(var(--sbg), var(--sbg)), var(--card) !important;
-  box-shadow: var(--sombra-flotante);
+  background: transparent !important;
+  box-shadow: none;
   justify-content: center;
   transition: background-color var(--dur-micro) var(--curva), transform var(--dur-micro) var(--curva);
 }
-#star-button-box:hover { background: linear-gradient(var(--hov), var(--hov)), linear-gradient(var(--sbg), var(--sbg)), var(--card) !important; }
+#star-button-box:hover { background: var(--hov) !important; }
 #star-button-box:active {
-  background: linear-gradient(var(--act), var(--act)), linear-gradient(var(--sbg), var(--sbg)), var(--card) !important;
+  background: var(--act) !important;
   transform: scale(.96);
 }
 #star-button:not([starred]) { list-style-image: url("iconos/star.svg") !important; }
@@ -700,7 +686,7 @@
 :root[bookos-nueva] #urlbar:not([open]) .urlbar-input-container {
   padding-inline: 28px !important;
 }
-:root[bookos-nueva] #urlbar-input { font-size: 18px !important; font-weight: 600; }
+:root[bookos-nueva] #urlbar-input { font-size: 18px !important; font-weight: 500; }
 :root[bookos-nueva] #urlbar :is(#identity-box, #tracking-protection-icon-container, #page-action-buttons, #urlbar-searchmode-switcher) {
   display: none !important;
 }
@@ -771,7 +757,7 @@
 :root:not([bookos-barra="oculta"], [bookos-barra="moviendo"], [bookos-nueva], [inFullscreen]) #tabbrowser-tabpanels {
   margin-top: var(--alto-barra);
 }
-:root[bookos-barra="moviendo"]:not([bookos-nueva], [inFullscreen], [bookos-barra-fija]) #tabbrowser-tabpanels {
+:root[bookos-barra="moviendo"]:not([bookos-nueva], [inFullscreen]) #tabbrowser-tabpanels {
   transform: translateY(calc(var(--alto-barra) * (1 - var(--bookos-barra-p, 0))));
 }
 /* El fondo de la franja lo lleva la propia barra, para que entre y salga
@@ -940,14 +926,6 @@
   }
 }
 #unified-extensions-button { list-style-image: url("iconos/puzzle-piece.svg") !important; }
-/* El título no debe pasar por debajo de estos botones. */
-#TabsToolbar::before { inset-inline: 220px !important; }
-@media (max-width: 680px) {
-  :root:not([popup-window]) #TabsToolbar::before { inset-inline: 16px 210px !important; }
-  @media -moz-pref("sidebar.verticalTabs") {
-    :root:not([popup-window]) #TabsToolbar::before { inset-inline: 72px 210px !important; }
-  }
-}
 
 /* ── Barra de navegación centrada ───────────────────────────────────────── */
 /* Los muelles de los lados reparten el sobrante a partes iguales, y un hueco
@@ -1022,6 +1000,36 @@ menupopup menuseparator::before { border-color: var(--div) !important; }
 .subviewbutton:not([disabled]):hover { background-color: var(--hov) !important; }
 .subviewbutton:not([disabled]):hover:active,
 .subviewbutton[open] { background-color: var(--act) !important; }
+/* Firefox conserva el anclaje, el recorrido inverso y el foco de sus vistas. */
+/* Entrar en un submenú: el deslizamiento empieza ~85ms tarde (Firefox mide
+ * la vista nueva) y en ese tramo el hilo principal saltaba fotogramas de
+ * 31–65ms. A 200ms con la curva estándar el panel recorría 224px en uno solo
+ * de esos huecos. La salida de Apple a 260ms deja la parte visible del
+ * recorrido en un frenado largo. */
+#appMenu-popup {
+  --panelui-subview-transition-duration: var(--dur-panel);
+  --animation-easing-function: var(--curva-apple-salida);
+}
+#appMenu-popup .subviewbutton:focus-visible {
+  outline: 2px solid var(--blue) !important;
+  outline-offset: -2px;
+}
+#appMenu-popup .subviewbutton[checked="true"] {
+  background-color: var(--accent-container) !important;
+  color: var(--on-accent-container) !important;
+}
+#appMenu-mainView > .panel-subview-body > .subviewbutton > .toolbarbutton-icon {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #appMenu-popup .panel-viewcontainer[panelopen]:not(.offscreen) {
+    animation: bookos-menu-entra var(--dur-salida) var(--curva-entrada);
+  }
+}
+@keyframes bookos-menu-entra {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
 toolbarseparator { border-color: var(--div) !important; }
 /* AutoCompleteParent pone en línea color-scheme: light|dark según el fondo de
  * la página. Nuestro fondo (--card) sigue a la ventana, no a la página, y la
@@ -1053,9 +1061,29 @@ toolbarseparator { border-color: var(--div) !important; }
 /* La URL de cada resultado iba en el azul de enlace de Firefox: aquí es un
  * dato secundario, no una acción (HIG §2.1: el acento solo en lo pulsable). */
 #urlbar { --link-color: var(--tx2) !important; }
-.urlbarView-results { padding-inline: 6px !important; }
+.urlbarView-results {
+  padding-inline: 6px !important;
+  /* Firefox separa campo y resultados con un borde de lado a lado; el hueco
+   * ya los distingue y la raya partía la tarjeta en dos. */
+  border-top: none !important;
+}
+/* Fila de popover (HIG §9, radio 13): medía 35px, menos que el botón
+ * del buscador de la cabecera. */
+#urlbar { --urlbarview-row-min-height: 44px !important; }
+/* El selector de buscador es un botón de la barra: sin fondo hasta que se
+ * señala, para no competir con lo que se escribe. */
+#urlbar .searchmode-switcher {
+  --button-background-color-muted: transparent !important;
+  --button-background-color-muted-hover: var(--hov) !important;
+  --button-background-color-muted-active: var(--act) !important;
+}
 .urlbarView-row:is([selected], :hover) .urlbarView-url { color: var(--tx2) !important; }
 .urlbarView-title { font-weight: 500; }
+/* Sin contorno: Firefox deja elegida siempre la primera fila mientras se
+ * escribe, y el anillo de 2px en acento se leía como un campo con foco
+ * debajo del campo de verdad. El fondo al 10% basta para seguir el teclado. */
+.urlbarView-url { font-size: 12px !important; }
+.urlbarView-row:has(.urlbarView-title[is-url]) .urlbarView-url { display: none !important; }
 /* «Firefox Suggest» como título de grupo: es un texto fijo, no la marca, y no
  * lo cambia brand.ftl. Fuera el título; los resultados se quedan. */
 .urlbarView-row[label*="Firefox"]::before { display: none !important; }
@@ -1066,6 +1094,18 @@ toolbarseparator { border-color: var(--div) !important; }
   border-radius: 6px !important;
   background: var(--hov) !important;
   color: var(--tx2) !important;
+}
+/* En una búsqueda «— Buscar con X» es la continuación de la frase, no una
+ * acción aparte: el chip la encerraba en una caja. */
+.urlbarView-row[type="search"] .urlbarView-action {
+  background: none !important;
+  padding-inline: 0 !important;
+}
+/* El Highlight del tema GTK es el acento sólido (verde saturado en
+ * BookOS-Dark-Green) y tapaba el texto escrito. */
+#urlbar-input::selection {
+  background-color: color-mix(in srgb, var(--blue) 35%, transparent) !important;
+  color: inherit !important;
 }
 /* Abierta, la barra es una tarjeta de popover (HIG §2.3: 18px), también en
  * la página de inicio, donde cerrada es una píldora. */
@@ -1344,8 +1384,9 @@ toolbarseparator { border-color: var(--div) !important; }
   text-shadow: var(--sombra-texto, none);
 }
 #bookos-inicio[sin-reloj] .bookos-reloj { display: none; }
-.bookos-hora { font-size: 64px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; font-variant-numeric: tabular-nums; }
-.bookos-saludo { margin-top: 8px; font-size: 17px; font-weight: 500; opacity: .85; }
+.bookos-hora { font-size: 40px; font-weight: 500; letter-spacing: -1px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bookos-saludo { margin-top: 8px; font-size: 14px; font-weight: 400; color: var(--tx2); }
+#bookos-inicio[con-imagen] .bookos-saludo { color: inherit; }
 
 /* Favoritos, debajo de la barra. */
 .bookos-favoritos {
@@ -1360,7 +1401,51 @@ toolbarseparator { border-color: var(--div) !important; }
   max-width: 720px;
   margin-inline: auto;
 }
-#bookos-inicio:is([ocultar-favoritos], [sin-favoritos]) .bookos-favoritos { display: none; }
+#bookos-inicio[ocultar-favoritos] .bookos-favoritos { display: none; }
+.bookos-anadir-favorito,
+.bookos-form-favorito button {
+  border: none;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--sbg);
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bookos-anadir-favorito:hover,
+.bookos-form-favorito button:hover { background: var(--hov); }
+.bookos-anadir-favorito:focus-visible,
+.bookos-form-favorito :is(input, button):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.bookos-form-favorito {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  width: min(360px, calc(100vw - 64px));
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--tx);
+  box-shadow: var(--sombra-flotante);
+  font-size: 14px;
+}
+.bookos-form-favorito[hidden], .bookos-anadir-favorito[hidden] { display: none; }
+.bookos-form-favorito label { width: 100%; }
+.bookos-form-favorito input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--brd);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--bg);
+  color: var(--tx);
+  font: inherit;
+}
+.bookos-form-favorito button[type=submit] { background: var(--accent-container); color: var(--on-accent-container); }
 .bookos-favorito {
   display: flex;
   flex-direction: column;
@@ -1438,7 +1523,7 @@ toolbarseparator { border-color: var(--div) !important; }
   color: var(--tx);
   box-shadow: var(--sombra-popover);
   opacity: 0;
-  transform: translateY(8px) scale(.96);
+  transform: translateY(4px);
   pointer-events: none;
   transition: opacity 140ms var(--curva-salida), transform 140ms var(--curva-salida);
 }
@@ -1446,7 +1531,7 @@ toolbarseparator { border-color: var(--div) !important; }
   opacity: 1;
   transform: none;
   pointer-events: auto;
-  transition: opacity var(--dur-salida) var(--curva-popover), transform var(--dur-salida) var(--curva-popover);
+  transition: opacity var(--dur-salida) var(--curva-entrada), transform var(--dur-salida) var(--curva-entrada);
 }
 .bookos-panel-inicio[hidden] { display: none; }
 /* La barra de búsqueda va en la capa superior y montaba sobre el panel en
@@ -1468,6 +1553,7 @@ toolbarseparator { border-color: var(--div) !important; }
 .bookos-fila + .bookos-fila { box-shadow: inset 16px 0.5px 0 0 var(--card), inset 0 0.5px 0 0 var(--div); }
 .bookos-fila:hover { background: var(--hov); }
 .bookos-fila input[type=radio] { accent-color: var(--blue); width: 18px; height: 18px; margin: 0; }
+.bookos-fila input[type=radio]:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 50%; }
 /* Interruptor de la HIG: pista 46×28, mando 22×22 con 3px de margen. */
 .bookos-interruptor {
   appearance: none;
@@ -1497,7 +1583,7 @@ toolbarseparator { border-color: var(--div) !important; }
 .bookos-interruptor:checked::after { transform: translateX(18px); }
 .bookos-interruptor:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @media (max-height: 680px) {
-  .bookos-hora { font-size: 48px; }
+  .bookos-hora { font-size: 32px; }
   .bookos-reloj { bottom: calc(48% + 33px + 18px); }
   .bookos-favoritos { top: calc(52% + 33px + 20px); gap: 12px; }
 }
@@ -1770,6 +1856,11 @@ toolbarseparator { border-color: var(--div) !important; }
 
 /* ── Movimiento reducido (HIG §7, §11) ─────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
+  #appMenu-popup { --panelui-subview-transition-duration: 0ms; }
+  #appMenu-popup :is(.panel-viewcontainer, .panel-viewstack) {
+    transition: none !important;
+    animation: none !important;
+  }
   #nav-bar, #nav-bar-customization-target, #tabbrowser-tabpanels,
   #navigator-toolbox[fullscreenShouldAnimate],
   #bookos-progreso,

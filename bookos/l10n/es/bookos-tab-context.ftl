@@ -48,3 +48,8 @@ tab-context-move-split-view =
 tab-context-send-to-device2 =
     .label = Enviar a tus dispositivos
     .accesskey = n
+# Firefox 158 añadió este submenú y el paquete de idioma aún no lo traduce.
+appmenuitem-help-and-report =
+    .label = Ayuda e informes
+appmenu-help-and-report-header =
+    .title = Ayuda e informes

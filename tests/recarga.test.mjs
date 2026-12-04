@@ -23,6 +23,7 @@ function preparar() {
   const actor = new BookosRecargaChild();
   actor.document = { scrollingElement: raiz, fullscreenElement: null };
   actor.contentWindow = {
+    location: { hostname: "example.com", pathname: "/" },
     scrollY: 0, innerHeight: 600,
     performance: { now: () => ahora },
     getComputedStyle: nodo => ({ overflowY: "visible", overscrollBehaviorY: "auto", ...nodo.estilo }),
@@ -179,6 +180,40 @@ test("respeta eventos consumidos por la página y los no fiables", () => {
     p.rueda(-180, valores);
     p.avanzar(201);
     assert.equal(p.actor.mensajes.length, 0);
+  }
+});
+
+test("subir en Google Sheets no intercepta la rueda ni recarga aunque la ventana esté arriba", () => {
+  const p = preparar();
+  p.actor.contentWindow.location = { hostname: "docs.google.com", pathname: "/spreadsheets/d/hoja/edit" };
+  for (let n = 0; n < 12; n++) {
+    assert.equal(p.rueda(-60).defaultPrevented, false);
+    p.avanzar(20);
+  }
+  p.avanzar(451);
+  assert.deepEqual(p.actor.mensajes, []);
+});
+
+test("Google Sheets conserva el arrastre táctil sin recargar", () => {
+  const p = preparar();
+  p.actor.contentWindow.location = { hostname: "docs.google.com", pathname: "/spreadsheets/u/0/d/hoja/edit" };
+  p.evento("touchstart", { touches: [{ clientX: 200, clientY: 100 }] });
+  const movimiento = p.evento("touchmove", { touches: [{ clientX: 200, clientY: 600 }] });
+  p.evento("touchend", { touches: [] });
+  assert.equal(movimiento.defaultPrevented, false);
+  assert.deepEqual(p.actor.mensajes, []);
+});
+
+test("la exclusión de Sheets no desactiva la recarga en otras rutas ni dominios", () => {
+  for (const location of [
+    { hostname: "docs.google.com", pathname: "/document/d/documento/edit" },
+    { hostname: "example.com", pathname: "/spreadsheets/d/hoja/edit" },
+  ]) {
+    const p = preparar();
+    p.actor.contentWindow.location = location;
+    p.arrastrar();
+    p.avanzar(451);
+    assert.equal(p.confirmar(), true);
   }
 });
 

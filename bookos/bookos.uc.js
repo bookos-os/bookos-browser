@@ -125,6 +125,12 @@
     CustomizableUI.removeWidgetFromArea("alltabs-button");
   }
   Services.prefs.setIntPref("bookos.disposicion", DISPOSICION);
+  for (const id of ["new-tab-button", "tabs-newtab-button", "vertical-tabs-newtab-button"]) {
+    document.getElementById(id).setAttribute("key", "key_newNavigatorTab");
+  }
+  // Firefox bloquea el ancho al cerrar con el ratón, pero solo lo libera al
+  // entrar en el contenido. Salir de la fila también debe recuperar el reparto.
+  gBrowser.tabContainer.addEventListener("mouseleave", () => gBrowser.tabContainer._unlockTabSizing());
 
   // ── Menú de compartir ─────────────────────────────────────────────────────
   // Por ventana: los menús viven en el documento de cada una.
@@ -191,6 +197,90 @@
   // derecho del botón) se salía de la ventana por la izquierda.
   document.getElementById("appMenu-popup").setAttribute("position", "bottomleft topleft");
 
+  const menuPrincipal = document.getElementById("appMenu-popup");
+  const botonMenu = document.getElementById("PanelUI-menu-button");
+  // XUL no enfoca este botón por código hasta que tiene tabindex; -1 permite
+  // volver con Escape sin añadir una parada al recorrido de Tab de la barra.
+  botonMenu.setAttribute("tabindex", "-1");
+  // El clic que cierra un menú debe poder abrir el siguiente botón de la barra.
+  menuPrincipal.setAttribute("consumeoutsideclicks", "false");
+  menuCompartir.setAttribute("consumeoutsideclicks", "false");
+  let menuOrdenado = false;
+  document.addEventListener("ViewShowing", ev => {
+    if (ev.target.id !== "appMenu-mainView" || menuOrdenado) return;
+    menuOrdenado = true;
+    const cuerpo = ev.target.querySelector(".panel-subview-body");
+    const grupos = [
+      ["appMenu-new-tab-button2", "appMenu-new-window-button2", "appMenu-new-private-window-button2"],
+      ["appMenu-bookmarks-button", "appMenu-history-button", "appMenu-tab-groups-button", "appMenu-downloads-button", "appMenu-passwords-button"],
+      ["appMenu-find-button2", "appMenu-translate-button", "appMenu-save-file-button2", "appMenu-print-button2", "appMenu-zoom-controls"],
+      ["appMenu-extensions-themes-button", "appMenu-unified-extensions-button", "appMenu-more-button2"],
+      ["appMenu-settings-button", "appMenu-help-button2"],
+      ["appMenu-quit-button2"],
+    ];
+    for (const separador of cuerpo.querySelectorAll(":scope > toolbarseparator:not([id])")) separador.remove();
+    for (const [indice, grupo] of grupos.entries()) {
+      if (indice) cuerpo.append(document.createXULElement("toolbarseparator"));
+      for (const id of grupo) cuerpo.append(document.getElementById(id));
+    }
+  });
+
+  const posicionesMenu = new WeakMap();
+  let vistaMenu = null;
+  let teclaMenu = null;
+  menuPrincipal.addEventListener("ViewShowing", () => {
+    if (!vistaMenu) return;
+    const cuerpo = vistaMenu.querySelector(".panel-subview-body");
+    posicionesMenu.set(vistaMenu, {
+      desplazamiento: cuerpo.scrollTop,
+      foco: vistaMenu.contains(document.activeElement) ? document.activeElement : null,
+    });
+  });
+  menuPrincipal.addEventListener("ViewShown", ev => {
+    vistaMenu = ev.target;
+    const posicion = posicionesMenu.get(vistaMenu);
+    if (posicion) {
+      vistaMenu.querySelector(".panel-subview-body").scrollTop = posicion.desplazamiento;
+      posicion.foco?.focus({ preventScroll: true });
+    }
+    if (teclaMenu) {
+      const tecla = teclaMenu;
+      teclaMenu = null;
+      const { PanelView } = ChromeUtils.importESModule("moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs");
+      PanelView.forNode(vistaMenu).keyNavigation(tecla);
+    }
+  });
+  menuPrincipal.addEventListener("popuphidden", ev => {
+    if (ev.target !== menuPrincipal) return;
+    vistaMenu = null;
+    teclaMenu = null;
+  });
+  // Las vistas nativas ignoran teclas mientras se deslizan. Terminar la
+  // transición y entregar la tecla a ViewShown evita perder pulsaciones rápidas.
+  window.addEventListener("keydown", ev => {
+    if (menuPrincipal.state !== "open") return;
+    if ([...document.querySelectorAll("menupopup")].some(menu => menu.state === "open")) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      PanelUI.hide();
+      botonMenu.focus();
+      return;
+    }
+    const multivista = document.getElementById("appMenu-multiView");
+    if (!multivista.hasAttribute("transitioning") ||
+        !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Tab", "Enter", "NumpadEnter", "Space"].includes(ev.code)) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    teclaMenu = new KeyboardEvent("keydown", {
+      key: ev.key, code: ev.code, shiftKey: ev.shiftKey,
+      ctrlKey: ev.ctrlKey, altKey: ev.altKey, metaKey: ev.metaKey,
+    });
+    for (const animacion of multivista.getAnimations({ subtree: true })) {
+      if (animacion instanceof CSSTransition) animacion.finish();
+    }
+  }, true);
+
   // El menú contextual nativo sigue al puntero y tapa la pestaña. Mantener
   // triggerEvent permite que Firefox actúe sobre la pulsada, aunque no sea
   // la seleccionada, y conserve la selección múltiple y los submenús.
@@ -237,8 +327,8 @@
   keyset.append(teclaVistaGlobal);
   document.getElementById("mainKeyset")?.after(keyset);
 
-  // La estrella va fuera de la barra de direcciones, en su propia píldora
-  // (diseño de Figma). Es un nodo fijo de #urlbar y no un widget, así que
+  // La estrella va fuera de la barra de direcciones. Es un nodo fijo de
+  // #urlbar y no un widget, así que
   // CustomizableUI no la puede mover; BookmarkingUI la busca por id y sigue
   // anclando su panel a ella esté donde esté. Va tras #stop-reload-button
   // (oculto, ver bookos.css) para que nada se cuele entre barra y estrella.
@@ -660,7 +750,7 @@
     el("button", { class: "bookos-personalizar" }, t("Personalizar", "Customize")),
     el(
       "div",
-      { class: "bookos-panel-inicio", hidden: "" },
+      { id: "bookos-panel-inicio", class: "bookos-panel-inicio", hidden: "", role: "dialog", "aria-label": t("Personalizar inicio", "Customize start page") },
       el("div", { class: "bookos-seccion" }, t("Fondo", "Background")),
       el(
         "div",
@@ -730,14 +820,59 @@
   };
   window.addEventListener("unload", revocarBlobs);
 
+  function favoritoVacio(caja, NewTabUtils) {
+    const anadir = el("button", { class: "bookos-anadir-favorito", type: "button" }, t("+ Añadir favorito", "+ Add favorite"));
+    const direccion = el("input", {
+      type: "url", required: "", placeholder: "https://ejemplo.com", pattern: "https?://.+",
+      title: t("Usa una dirección https:// o http://", "Use an https:// or http:// address"),
+    });
+    const cancelar = el("button", { type: "button" }, t("Cancelar", "Cancel"));
+    const formulario = el("form", { class: "bookos-form-favorito", hidden: "" },
+      el("label", {}, t("Dirección del sitio", "Site address"), direccion),
+      cancelar, el("button", { type: "submit" }, t("Añadir", "Add")));
+    const cerrar = () => {
+      formulario.hidden = true;
+      anadir.hidden = false;
+      anadir.focus();
+    };
+    anadir.addEventListener("click", () => {
+      anadir.hidden = true;
+      formulario.hidden = false;
+      direccion.focus();
+    });
+    cancelar.addEventListener("click", cerrar);
+    formulario.addEventListener("keydown", ev => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      cerrar();
+    });
+    formulario.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const url = new URL(direccion.value);
+      NewTabUtils.pinnedLinks.pin({ url: url.href, title: url.hostname }, 0);
+      await pintarFavoritos();
+      caja.querySelector(".bookos-favorito").focus();
+    });
+    caja.replaceChildren(anadir, formulario);
+  }
+
   async function pintarFavoritos() {
     revocarBlobs();
     const { NewTabUtils } = ChromeUtils.importESModule("resource://gre/modules/NewTabUtils.sys.mjs");
     // topsiteFrecency: 1 en vez del umbral de Firefox, que dejaba la lista
     // vacía hasta haber visitado cada sitio muchas veces (medido: 0 sitios
     // tras visitar tres una vez cada uno).
-    const sitios = (await NewTabUtils.activityStreamLinks.getTopSites({ numItems: 8, topsiteFrecency: 1 })).slice(0, 8);
+    const fijados = NewTabUtils.pinnedLinks.links.filter(Boolean);
+    const urlsFijadas = new Set(fijados.map(sitio => sitio.url));
+    const frecuentes = await NewTabUtils.activityStreamLinks.getTopSites({ numItems: 8, topsiteFrecency: 1 });
+    const sitios = [...fijados, ...frecuentes.filter(sitio => !urlsFijadas.has(sitio.url))].slice(0, 8);
     const caja = inicio.querySelector(".bookos-favoritos");
+    inicio.toggleAttribute("sin-favoritos", !sitios.length);
+    if (!sitios.length) {
+      favoritoVacio(caja, NewTabUtils);
+      return;
+    }
     caja.replaceChildren(
       ...(await Promise.all(sitios.map(async sitio => {
         const enlace = document.createElementNS(HTML, "button");
@@ -745,6 +880,7 @@
         enlace.title = sitio.url;
         const dominio = new URL(sitio.url).hostname.replace(/^www\./, "");
         const icono = document.createElementNS(HTML, "img");
+        icono.alt = "";
         // El favicon guardado que ya trae getTopSites, en su tamaño grande y
         // como URL data: (en Firefox 156 es eso, no bytes). page-icon: queda
         // para los que no lo traen.
@@ -788,7 +924,6 @@
         return enlace;
       })))
     );
-    inicio.toggleAttribute("sin-favoritos", !sitios.length);
   }
 
   function aplicarPrefsInicio() {
@@ -823,22 +958,27 @@
 
   const botonPersonalizar = inicio.querySelector(".bookos-personalizar");
   botonPersonalizar.setAttribute("aria-expanded", "false");
+  botonPersonalizar.setAttribute("aria-controls", panelInicio.id);
+  botonPersonalizar.setAttribute("aria-haspopup", "dialog");
   const reducidoInicio = window.matchMedia("(prefers-reduced-motion: reduce)");
   let panelTimeout = 0;
   const mostrarPanel = (abierto, { devolverFoco = false } = {}) => {
     clearTimeout(panelTimeout);
     botonPersonalizar.setAttribute("aria-expanded", String(abierto));
     raiz.toggleAttribute("bookos-personalizando", abierto);
+    if (!abierto && devolverFoco && panelInicio.contains(document.activeElement)) botonPersonalizar.focus();
+    panelInicio.inert = !abierto;
     if (abierto) {
+      PanelUI.hide();
       if (panelInicio.hidden) {
         panelInicio.hidden = false;
         panelInicio.getBoundingClientRect();
       }
       panelInicio.setAttribute("data-abierto", "");
+      if (botonPersonalizar.matches(":focus-visible")) panelInicio.querySelector("input").focus();
       return;
     }
     panelInicio.removeAttribute("data-abierto");
-    if (devolverFoco && panelInicio.contains(document.activeElement)) botonPersonalizar.focus();
     if (reducidoInicio.matches || panelInicio.hidden) {
       panelInicio.hidden = true;
       return;
@@ -857,7 +997,10 @@
     panelTimeout = setTimeout(ocultarPanel, 180);
   };
   botonPersonalizar.addEventListener("click", () => mostrarPanel(!panelInicio.hasAttribute("data-abierto")));
-  inicio.addEventListener("click", ev => {
+  document.addEventListener("popupshowing", () => {
+    if (panelInicio.hasAttribute("data-abierto")) mostrarPanel(false, { devolverFoco: true });
+  });
+  document.addEventListener("click", ev => {
     if (panelInicio.hasAttribute("data-abierto") && !ev.target.closest(".bookos-panel-inicio, .bookos-personalizar")) {
       mostrarPanel(false);
     }
@@ -911,13 +1054,20 @@
   aplicarPrefsInicio();
   pintarFondoInicio();
 
-  // ── Título de la pestaña activa en la primera fila ────────────────────────
-  const ponerTitulo = () => pestanas.setAttribute("bookos-titulo", gBrowser.selectedTab.label);
-  gBrowser.tabContainer.addEventListener("TabSelect", ponerTitulo);
-  gBrowser.tabContainer.addEventListener("TabAttrModified", ev => {
-    if (ev.target.selected && ev.detail.changed.includes("label")) ponerTitulo();
+  const dominio = el("span", { id: "bookos-dominio", "aria-hidden": "true" });
+  gURLBar.querySelector(".urlbar-input-box").append(dominio);
+  const actualizarDominio = () => {
+    const uri = gBrowser.currentURI;
+    const web = uri.schemeIs("https") || uri.schemeIs("http");
+    dominio.textContent = web ? uri.displayHostPort : "";
+    gURLBar.toggleAttribute("bookos-dominio", web);
+  };
+  gBrowser.tabContainer.addEventListener("TabSelect", actualizarDominio);
+  gBrowser.addProgressListener({
+    onLocationChange: actualizarDominio,
+    QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
   });
-  ponerTitulo();
+  actualizarDominio();
 
   // ── Pestaña nueva: la barra de direcciones al centro ──────────────────────
   // Se reutiliza la barra de verdad (con su buscador, sugerencias y atajos)
@@ -1008,6 +1158,10 @@
     "load",
     () => {
       const doc = barraLateralBrowser.contentDocument;
+      if (doc?.location?.href.startsWith("chrome://global/content/megalist/")) {
+        retocarContrasenas(doc.defaultView);
+        return;
+      }
       if (!doc || doc.location?.href !== "chrome://browser/content/sidebar/sidebar-customize.html") return;
       const cust = doc.querySelector("sidebar-customize");
       if (!cust?.shadowRoot) return;
@@ -1015,11 +1169,61 @@
       hoja.replaceSync(`
         #viewTabsSidebar,
         moz-fieldset:has(#open-tools-from-sidebar) { display: none !important; }
+        /* Enlace a Ajustes: subrayado y en acento era lo más llamativo del
+         * panel, y es lo menos usado. */
+        #manage-settings a { color: var(--text-color-deemphasized); text-decoration: none; }
+        #manage-settings a:hover { color: var(--text-color); }
       `);
       cust.shadowRoot.adoptedStyleSheets = [...cust.shadowRoot.adoptedStyleSheets, hoja];
     },
     true
   );
+
+  // Contraseñas: cada campo es un <login-line> con shadow DOM y su hoja por
+  // <link>, fuera del alcance de las hojas de usuario. La lista es virtual y
+  // crea filas nuevas al desplazarse, así que la hoja se engancha en el
+  // propio elemento en vez de recorrer el árbol una vez.
+  // Solo color y tipografía: la lista virtual calcula posiciones con alturas
+  // fijas y no hay que moverlas.
+  function retocarContrasenas(win) {
+    win.customElements.whenDefined("login-line").then(LoginLine => {
+      if (LoginLine.prototype.bookosRetocado) return;
+      const hoja = new win.CSSStyleSheet();
+      hoja.replaceSync(`
+        /* Las etiquetas iban en mayúsculas a 0,525em (7px): HIG §9, 11/400 --tx2. */
+        .input-label { text-transform: none; font-size: 11px; color: var(--text-color-deemphasized); }
+        /* El sitio es el título de la tarjeta, no un enlace subrayado en acento. */
+        :host([linetype="origin"]) .input-field {
+          text-decoration: none;
+          color: var(--text-color);
+          font-weight: 500;
+        }
+      `);
+      const adoptar = raiz => {
+        if (!raiz.adoptedStyleSheets.includes(hoja)) raiz.adoptedStyleSheets = [...raiz.adoptedStyleSheets, hoja];
+      };
+      // firstUpdated y no connectedCallback: el navegador guarda las
+      // retrollamadas de ciclo de vida al definir el elemento y un parche
+      // posterior en el prototipo no se llegaba a llamar nunca (0 de 6
+      // filas). Lit, en cambio, busca firstUpdated en el prototipo cada vez.
+      const primera = LoginLine.prototype.firstUpdated;
+      LoginLine.prototype.firstUpdated = function (...args) {
+        primera?.apply(this, args);
+        adoptar(this.shadowRoot);
+      };
+      LoginLine.prototype.bookosRetocado = true;
+      // Las filas ya pintadas antes de engancharse, anidadas en los shadow
+      // DOM de megalist-alpha, password-card y concealed-login-line.
+      const recorrer = raiz => {
+        for (const el of raiz.querySelectorAll("*")) {
+          if (!el.shadowRoot) continue;
+          if (el.localName === "login-line") adoptar(el.shadowRoot);
+          recorrer(el.shadowRoot);
+        }
+      };
+      recorrer(win.document);
+    });
+  }
 
   // Al volver de pestañas verticales a horizontales, Firefox deja
   // sidebar.visibility en «hide-on-close» (browser-sidebar.js normaliza así
@@ -1055,8 +1259,18 @@
   let barraAsomada = false;
   let timerAsomar = 0;
   let timerRetirar = 0;
-  const actualizarBarraFija = () =>
-    raiz.toggleAttribute("bookos-barra-fija", popupsBarra.size > 0 || barraAsomada);
+  let barraPendiente = null;
+  const actualizarBarraFija = () => {
+    const enUso = popupsBarra.size > 0 || navBar.matches(":focus-within");
+    raiz.toggleAttribute("bookos-barra-fija", enUso || barraAsomada);
+    if (!enUso && barraPendiente) {
+      const estado = barraPendiente;
+      barraPendiente = null;
+      window.bookosScrollBarra(estado);
+    }
+  };
+  navBar.addEventListener("focusin", actualizarBarraFija);
+  navBar.addEventListener("focusout", () => queueMicrotask(actualizarBarraFija));
 
   bordeBarra.addEventListener("mouseenter", () => {
     clearTimeout(timerRetirar);
@@ -1134,6 +1348,15 @@
   };
 
   window.bookosScrollBarra = ({ fase, progreso, inmediato = false }) => {
+    if (inmediato) barraPendiente = null;
+    // El actor sigue recibiendo scroll mientras se edita o se usa un menú.
+    // Se conserva la geometría mostrada hasta terminar esa interacción.
+    if (!inmediato && (navBar.matches(":focus-within") || popupsBarra.size)) {
+      barraPendiente = { fase, progreso };
+      gBrowser.selectedBrowser.bookosBarra = barraFaseDestino;
+      gBrowser.selectedBrowser.bookosBarraProgreso = barraDestino;
+      return;
+    }
     if (reducidoBarra.matches && fase === "moviendo") return;
     barraFaseDestino = fase;
     barraDestino = progreso;
@@ -1709,7 +1932,15 @@
     registrarHoja(
       "bookos.hojaScroll",
       sss.AGENT_SHEET,
-      porEsquema(t => `:root { scrollbar-color: color-mix(in srgb, ${t("blue")} 55%, transparent) transparent; }`)
+      porEsquema(t => `:root { scrollbar-color: color-mix(in srgb, ${t("blue")} 55%, transparent) transparent; }
+        /* La selección por defecto es Highlight del tema GTK: el acento sólido
+         * (verde saturado en BookOS-Dark-Green) con texto blanco, que en
+         * acentos claros dejaba la selección casi ilegible. Translúcido, el
+         * texto conserva su color. Las webs con ::selection propio mandan. */
+        ::selection {
+          background-color: color-mix(in srgb, ${t("blue")} 35%, transparent);
+          color: inherit;
+        }`)
     );
 
     // Ajustes y Extensiones de Firefox con el aspecto de BookOS. Hoja de
@@ -1815,7 +2046,10 @@
           background-color: ${t("bg")} !important;
           color: ${t("tx")} !important;
           accent-color: ${t("blue")} !important;
-          scrollbar-color: color-mix(in srgb, ${t("blue")} 55%, transparent) transparent !important;
+          /* Neutra y fina: en un panel estrecho la barra en acento al 55%
+           * pesaba más que el título de cada fila. */
+          scrollbar-color: color-mix(in srgb, ${t("tx")} 25%, transparent) transparent !important;
+          scrollbar-width: thin !important;
         }
         #bookmarksPanel, #history-panel, .sidebar-placesTree {
           background-color: ${t("bg")} !important;
@@ -1830,7 +2064,21 @@
           background-color: ${t("hov")} !important;
         }`)}
         #sidebar-search-container { padding: 12px !important; }
+        /* El árbol XUL de Marcadores llegaba al borde del panel mientras el
+         * buscador tiene 12px a cada lado; filas de 36px como las de Historial. */
+        #bookmarks-view { margin-inline: 12px !important; }
+        #bookmarks-view treechildren::-moz-tree-row { min-height: 36px !important; border-radius: 10px; }
         moz-card, moz-fieldset { box-shadow: none !important; }
+      }
+      /* Historial ya va dentro de la tarjeta del panel: el grupo de cada día
+       * era otra tarjeta con borde dentro de esa. Las variables cruzan el
+       * shadow DOM de sidebar-history, las reglas no. */
+      @-moz-document url("chrome://browser/content/sidebar/sidebar-history.html") {
+        :root {
+          --sidebar-box-border: none !important;
+          --sidebar-box-background: transparent !important;
+          --card-background-color: transparent !important;
+        }
       }`
     );
   }
