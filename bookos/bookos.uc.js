@@ -19,6 +19,9 @@
     return nodo;
   };
 
+  // El atajo y «Mostrar todas las descargas» comparten este comando.
+  BrowserCommands.downloadsUI = () => switchToTabHavingURI("about:downloads", true);
+
   // ── Marca en los paquetes de idioma ───────────────────────────────────────
   // La marca en inglés va dentro de omni.ja (construir.sh), pero cada paquete
   // de idioma trae su propio brand.ftl («Acerca de Firefox»). Las
@@ -1927,6 +1930,21 @@
     @media (prefers-color-scheme: dark) { ${css(tokensEn("dark"))} }`;
 
   function pintarBarrasDeScroll() {
+    registrarHoja(
+      "bookos.hojaSuperficies",
+      sss.USER_SHEET,
+      `@import url("resource://bookos/superficies.css");
+      @-moz-document url("about:downloads"),
+                     url("chrome://browser/content/downloads/contentAreaDownloadsView.xhtml"),
+                     url("chrome://browser/content/places/places.xhtml"),
+                     url("chrome://global/content/commonDialog.xhtml") {
+        ${porEsquema(t => `:root {
+          ${["bg", "card", "sbg", "tx", "tx2", "div", "hov", "act", "blue", "accent-container", "on-accent-container"]
+            .map(nombre => `--${nombre}: ${t(nombre)};`).join("\n")}
+        }`)}
+      }`
+    );
+
     // Barras de desplazamiento de todas las webs, en hoja de agente: una web
     // que ponga su propio scrollbar-color sigue mandando.
     registrarHoja(

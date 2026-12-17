@@ -99,6 +99,17 @@ Las pruebas unitarias de los actores de scroll y recarga se ejecutan con Node.js
 node --test --test-isolation=none tests/*.test.mjs
 ```
 
+Después de actualizar Firefox en Fedora, comprueba la interfaz con esa versión
+antes de distribuir Aether Browser:
+
+```sh
+bash tests/interfaz.sh
+```
+
+La prueba monta Aether en un directorio temporal, comprueba que la barra de
+direcciones responde al clic y que Descargas conserva sus controles. Usa un
+perfil desechable y páginas internas, sin abrir ventanas.
+
 Para construir el paquete `.rpm` (`noarch`) en `build/rpm/RPMS/`:
 
 ```sh

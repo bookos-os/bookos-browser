@@ -454,12 +454,30 @@
 }
 :root[popup-window] #nav-bar > :is(.titlebar-buttonbox-container, .titlebar-spacer) { display: none !important; }
 
+/* ── Diálogos de página ─────────────────────────────────────────────────── */
+.content-prompt-dialog > .dialogOverlay[topmost="true"]:not([hideContent="true"]) {
+  background-color: rgb(0 0 0 / .45);
+  backdrop-filter: blur(6px);
+}
+.content-prompt-dialog .dialogBox {
+  border-radius: 26px !important;
+  background-color: var(--card) !important;
+  outline: 1px solid var(--brd);
+  box-shadow: 0 20px 56px rgb(0 0 0 / .30) !important;
+}
+
 /* ── Barra de navegación ────────────────────────────────────────────────── */
 /* Flota sobre la página, como en el diseño: sin franja propia, solo las
  * píldoras. Se saca del flujo de la caja de herramientas para que el
  * contenido empiece justo bajo las pestañas, y los huecos entre píldoras
  * dejan pasar el ratón a la página. */
-#navigator-toolbox { position: relative; z-index: 3; }
+#navigator-toolbox {
+  position: relative;
+  z-index: 3;
+  /* Firefox recorta la caja de herramientas; la barra y su zona de
+   * revelado se dibujan justo por debajo de ese límite. */
+  overflow: visible;
+}
 #nav-bar {
   position: absolute !important;
   top: 100%;

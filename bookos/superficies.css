@@ -1,0 +1,120 @@
+/* Estas ventanas de Firefox tienen su propio documento y no heredan la paleta. */
+@-moz-document url("about:downloads"),
+               url("chrome://browser/content/downloads/contentAreaDownloadsView.xhtml") {
+  #contentAreaDownloadsView {
+    background: var(--bg) !important;
+    color: var(--tx) !important;
+    padding: clamp(16px, 5vw, 48px) clamp(16px, (100vw - 960px) / 2, 50vw) !important;
+    --focus-outline-color: var(--blue) !important;
+  }
+
+  #bookos-cabecera-descargas {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-block-end: 20px;
+  }
+
+  #bookos-cabecera-descargas h1 {
+    flex: 1 0 auto;
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -.025em;
+  }
+
+  #bookos-cabecera-descargas :is(input, toolbarbutton) {
+    appearance: none !important;
+    box-sizing: border-box;
+    min-height: 38px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    color: var(--tx) !important;
+    background: var(--sbg) !important;
+    border: 1px solid transparent !important;
+    border-radius: 12px !important;
+    font: inherit !important;
+  }
+
+  #bookos-cabecera-descargas input { flex: 1 1 180px; max-width: 280px; min-width: 0; }
+  #bookos-cabecera-descargas input::placeholder { color: var(--tx2) !important; opacity: 1; }
+  #bookos-cabecera-descargas toolbarbutton:hover:not([disabled]) { background: var(--act) !important; }
+  #bookos-cabecera-descargas toolbarbutton[disabled] { opacity: .5; }
+  #bookos-cabecera-descargas :focus-visible { outline: 2px solid var(--blue) !important; outline-offset: 2px; }
+
+  #downloadsListEmptyDescription,
+  #bookos-descargas-sin-resultados {
+    margin: 0 !important;
+    padding: 32px 16px;
+    border-block-start: 1px solid var(--div);
+    color: var(--tx2) !important;
+  }
+
+  #bookos-descargas-sin-resultados,
+  #downloadsListBox:has(> richlistitem[hidden]):not(:has(> richlistitem:not([hidden]))) {
+    display: none;
+  }
+  #downloadsListBox:has(> richlistitem[hidden]):not(:has(> richlistitem:not([hidden]))) ~ #bookos-descargas-sin-resultados {
+    display: block;
+    text-align: center;
+  }
+}
+
+@-moz-document url("about:downloads"),
+               url("chrome://browser/content/downloads/contentAreaDownloadsView.xhtml"),
+               url("chrome://browser/content/places/places.xhtml") {
+  #downloadsListBox {
+    appearance: none !important;
+    border: 0 !important;
+    padding: 4px !important;
+    background: var(--bg) !important;
+    color: var(--tx) !important;
+  }
+
+  #downloadsListBox > richlistitem {
+    min-height: 56px !important;
+    margin-block-end: 2px;
+    border-radius: 12px;
+    background: transparent !important;
+    color: inherit !important;
+  }
+
+  #downloadsListBox > richlistitem:hover { background: var(--hov) !important; }
+  #downloadsListBox > richlistitem[selected] { background: color-mix(in srgb, var(--blue) 16%, transparent) !important; }
+  #downloadsListBox:focus > richlistitem[current="true"] { outline: 2px solid var(--blue) !important; outline-offset: -2px; }
+  #downloadsListBox .downloadTarget { font-weight: 600; }
+  #downloadsListBox .downloadDetails { color: var(--tx2) !important; opacity: 1 !important; }
+  #downloadsListBox .downloadTypeIcon { width: 24px; height: 24px; margin-inline: 12px; }
+}
+
+@-moz-document url("chrome://global/content/commonDialog.xhtml") {
+  :root[subdialog] {
+    color: var(--tx) !important;
+    min-width: min(390px, 100vw) !important;
+    --button-background-color-primary: var(--accent-container) !important;
+    --button-background-color-primary-hover: color-mix(in srgb, var(--accent-container), var(--on-accent-container) 10%) !important;
+    --button-background-color-primary-active: color-mix(in srgb, var(--accent-container), var(--on-accent-container) 16%) !important;
+    --button-text-color-primary: var(--on-accent-container) !important;
+    --button-background-color: var(--hov) !important;
+    --button-background-color-hover: var(--act) !important;
+    --button-text-color: var(--tx) !important;
+    --button-border-color: transparent !important;
+    --focus-outline-color: var(--blue) !important;
+  }
+
+  :root[subdialog] #commonDialog {
+    --grid-padding: 16px;
+    padding: 20px 16px 16px !important;
+    background: var(--card) !important;
+  }
+
+  :root[subdialog] #titleText { font-size: 16px; font-weight: 700 !important; }
+  :root[subdialog] #infoBody { color: var(--tx2) !important; font-size: 14px; line-height: 1.5; }
+  :root[subdialog] #commonDialog::part(dialog-button) {
+    min-height: 44px !important;
+    padding-inline: 14px !important;
+    border-radius: 14px !important;
+    font-weight: 600;
+  }
+}
